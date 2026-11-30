@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(curl -s --max-time 180 'https://kokoaja-1.onrender.com/api/tasks/:*)",
+      "Bash(curl -s --max-time 180 -X POST -H 'content-type: application/json' --data-binary @vastaus.json 'https://kokoaja-1.onrender.com/api/tasks/:*)"
+    ]
+  }
+}
