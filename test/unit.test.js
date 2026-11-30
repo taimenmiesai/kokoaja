@@ -93,6 +93,7 @@ test('uutiskirjeen HTML on Custobar-muotoinen ja läpäisee tarkistukset', () =>
 test('Dalton kirjautuu uudelleen 401-vastauksen jälkeen ja tiivistää raportin', async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
+    if (url.endsWith('/healthz')) return new Response('ok', { status: 200 });
     calls.push([url, init.headers.cookie || '']);
     if (url.endsWith('/api/login')) return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'set-cookie': 'st_auth=abc; Path=/; HttpOnly' } });
     if (!init.headers.cookie) return new Response(JSON.stringify({ loginRequired: true }), { status: 401 });
@@ -124,4 +125,29 @@ test('Dalton kirjautuu uudelleen 401-vastauksen jälkeen ja tiivistää raportin
   assert.equal(g.history[0].score, 75);
   assert.equal(g.screenshot, undefined);
   assert.equal(createDalton({}), null);
+});
+
+test('Dalton herätetään ensin ja käynnistyksen 502 yritetään uudelleen', async () => {
+  const seen = [];
+  let health = 0;
+  let analyze = 0;
+  const fetchImpl = async (url) => {
+    seen.push(url.replace('https://d.test', ''));
+    if (url.endsWith('/healthz')) {
+      health++;
+      if (health === 1) throw new Error('ECONNRESET');
+      return new Response('', { status: health === 2 ? 502 : 200 });
+    }
+    analyze++;
+    if (analyze === 1) return new Response('Bad Gateway', { status: 502 });
+    return new Response(JSON.stringify({ id: 'r2' }), { status: 200 });
+  };
+  const sleeps = [];
+  const d = createDalton({ baseUrl: 'https://d.test', fetchImpl, sleep: async (ms) => sleeps.push(ms) });
+  assert.equal((await d.analyze('https://a.fi/')).id, 'r2');
+  assert.deepEqual(seen, ['/healthz', '/healthz', '/healthz', '/api/analyze', '/api/analyze']);
+  assert.equal(sleeps.length, 3);
+
+  const dead = createDalton({ baseUrl: 'https://d.test', fetchImpl: async () => new Response('', { status: 502 }), sleep: async () => {} });
+  await assert.rejects(dead.analyze('https://a.fi/'), /ei herännyt/);
 });
