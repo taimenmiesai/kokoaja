@@ -2,7 +2,6 @@
 
 const path = require('node:path');
 const express = require('express');
-const { createAuth } = require('./lib/auth');
 const { parseUserUrl, checkHost, UrlError } = require('./lib/urlguard');
 const { createStore } = require('./lib/store');
 const { createDalton } = require('./lib/dalton');
@@ -14,9 +13,8 @@ const PORT = Number(process.env.PORT) || 3000;
 const ALLOW_PRIVATE = process.env.ALLOW_PRIVATE_URLS === '1';
 const MAX_QUEUE = 3;
 
-function createApp({ store, pipeline, password, allowPrivate = ALLOW_PRIVATE, info = {} }) {
+function createApp({ store, pipeline, allowPrivate = ALLOW_PRIVATE, info = {} }) {
   const app = express();
-  const auth = createAuth(password);
   let queued = 0;
 
   app.disable('x-powered-by');
@@ -29,11 +27,8 @@ function createApp({ store, pipeline, password, allowPrivate = ALLOW_PRIVATE, in
   });
 
   app.get('/healthz', (req, res) => res.type('text').send('ok'));
-  app.get('/api/session', auth.session);
-  app.post('/api/login', auth.login);
-  app.post('/api/logout', auth.logout);
 
-  app.get('/api/config', auth.requireAuth, (req, res) => {
+  app.get('/api/config', (req, res) => {
     res.json({
       goals: Object.entries(GOALS).map(([key, g]) => ({ key, label: g.label })),
       dalton: Boolean(info.dalton),
@@ -42,7 +37,7 @@ function createApp({ store, pipeline, password, allowPrivate = ALLOW_PRIVATE, in
     });
   });
 
-  app.post('/api/campaigns', auth.requireAuth, async (req, res) => {
+  app.post('/api/campaigns', async (req, res) => {
     const body = req.body || {};
     let url;
     try {
@@ -65,17 +60,17 @@ function createApp({ store, pipeline, password, allowPrivate = ALLOW_PRIVATE, in
     res.status(202).json({ id: campaign.id });
   });
 
-  app.get('/api/campaigns', auth.requireAuth, async (req, res) => {
+  app.get('/api/campaigns', async (req, res) => {
     res.json({ campaigns: await store.list(200) });
   });
 
-  app.get('/api/campaigns/:id', auth.requireAuth, async (req, res) => {
+  app.get('/api/campaigns/:id', async (req, res) => {
     const c = await store.get(req.params.id);
     if (!c) return res.status(404).json({ error: 'Kampanjaa ei löytynyt.' });
     res.json(c);
   });
 
-  app.get('/api/campaigns/:id/files/:name', auth.requireAuth, async (req, res) => {
+  app.get('/api/campaigns/:id/files/:name', async (req, res) => {
     const a = await store.getAsset(req.params.id, req.params.name);
     if (!a) return res.status(404).json({ error: 'Tiedostoa ei löytynyt.' });
     res.setHeader('Content-Type', a.contentType);
@@ -106,12 +101,11 @@ async function main() {
   const { collectProfile } = require('./lib/profile');
   const { renderCreative, renderEmail } = require('./lib/render');
   const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, allowPrivate: ALLOW_PRIVATE });
-  const app = createApp({ store, pipeline, password: process.env.KOKOAJA_PASSWORD, info: { claude, dalton } });
+  const app = createApp({ store, pipeline, info: { claude, dalton } });
   app.listen(PORT, () => {
     console.log(`Kokoaja käynnissä portissa ${PORT}. Arkisto: ${store.kind}.`);
     if (!claude) console.warn('ANTHROPIC_API_KEY puuttuu: kampanjoita ei voi luoda.');
     if (!dalton) console.warn('DALTON_URL puuttuu: kampanjat tehdään ilman sivutarkastusta.');
-    if (!process.env.KOKOAJA_PASSWORD) console.warn('KOKOAJA_PASSWORD puuttuu: sivusto on kaikille avoin.');
   });
 }
 

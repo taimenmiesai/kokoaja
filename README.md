@@ -23,7 +23,6 @@ Kampanjat ajetaan yksi kerrallaan, ja jonossa voi olla enintään kolme.
 
 | Muuttuja | Pakollinen | Mitä |
 |---|---|---|
-| `KOKOAJA_PASSWORD` | kyllä | Sivuston salasana |
 | `ANTHROPIC_API_KEY` | kyllä | Clauden API-avain |
 | `DATABASE_URL` | Renderissä kyllä | Postgres (esim. Neonin ilmainen tietokanta). Ilman tätä tiedot tallennetaan kansioon `DATA_DIR` (oletus `./data`). |
 | `DALTON_URL` | ei | Sivutarkastajan osoite, esim. `https://sivutarkastaja.onrender.com` |
@@ -35,7 +34,7 @@ Kampanjat ajetaan yksi kerrallaan, ja jonossa voi olla enintään kolme.
 1. Luo Neonissa ilmainen projekti ja kopioi sen yhteysosoite (`postgres://…?sslmode=require`).
 2. Renderissä: **New → Blueprint**, valitse tämä repo. `render.yaml` luo palvelun `kokoaja` (Docker, ilmainen, Frankfurt).
 3. Täytä ympäristömuuttujat yllä olevan taulukon mukaan.
-4. Avaa palvelun osoite ja kirjaudu salasanalla.
+4. Avaa palvelun osoite. Sivustolla ei ole salasanaa, joten kuka tahansa osoitteen tietävä voi käyttää sitä ja kuluttaa Claude-avaimen saldoa.
 
 Ilmaisella Renderillä palvelu nukahtaa, kun sitä ei käytetä, ja herää ensimmäisellä käynnillä noin minuutissa. Sama koskee sivutarkastajaa, joten Daltonia yritetään tarvittaessa uudelleen.
 
@@ -44,7 +43,7 @@ Ilmaisella Renderillä palvelu nukahtaa, kun sitä ei käytetä, ja herää ensi
 ```
 npm install
 npm test
-KOKOAJA_PASSWORD=salasana ANTHROPIC_API_KEY=… npm run dev
+ANTHROPIC_API_KEY=… npm run dev
 ```
 
 `npm run dev` sallii myös paikalliset osoitteet (testisivustot). Tuotannossa yksityiset ja paikalliset osoitteet estetään.

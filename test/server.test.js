@@ -33,16 +33,12 @@ async function start(t, opts = {}) {
   return { req, started };
 }
 
-test('salasana suojaa rajapinnan ja kirjautuminen avaa sen', async (t) => {
-  const { req } = await start(t, { password: 'salainen' });
+test('rajapinta toimii ilman kirjautumista', async (t) => {
+  const { req } = await start(t);
   assert.equal((await req('/healthz')).status, 200);
-  assert.equal((await req('/api/campaigns')).status, 401);
-  assert.equal((await req('/api/login', { method: 'POST', body: JSON.stringify({ password: 'väärä' }) })).status, 401);
-  const ok = await req('/api/login', { method: 'POST', body: JSON.stringify({ password: 'salainen' }) });
-  assert.equal(ok.status, 200);
-  const cookie = ok.headers.get('set-cookie').split(';')[0];
-  assert.equal((await req('/api/campaigns', { headers: { cookie } })).status, 200);
-  assert.equal((await req('/api/campaigns/kampanja01/files/uutiskirje.html')).status, 401);
+  assert.equal((await req('/api/campaigns')).status, 200);
+  assert.equal((await req('/api/config')).status, 200);
+  assert.equal((await req('/api/login', { method: 'POST', body: '{}' })).status, 404);
 });
 
 test('kampanjan luonti tarkistaa osoitteen ja tavoitteen', async (t) => {

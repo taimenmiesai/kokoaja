@@ -8,9 +8,6 @@ services:
     healthCheckPath: /healthz
     autoDeploy: true
     envVars:
-      # Salasana sivuston käyttöön. Ilman sitä sivusto on kaikille avoin.
-      - key: KOKOAJA_PASSWORD
-        sync: false
       # Claude API -avain (https://console.anthropic.com).
       - key: ANTHROPIC_API_KEY
         sync: false

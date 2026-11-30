@@ -1,7 +1,6 @@
 'use strict';
 
 const app = document.getElementById('app');
-const logoutBtn = document.getElementById('logout');
 let pollTimer = null;
 let config = null;
 
@@ -30,10 +29,6 @@ async function api(path, opts = {}) {
     body = await res.json();
   } catch {
     body = null;
-  }
-  if (res.status === 401 && body && body.loginRequired) {
-    showLogin();
-    throw new Error('login');
   }
   if (!res.ok) throw new Error((body && body.error) || `Virhe ${res.status}`);
   return body;
@@ -65,41 +60,6 @@ function clear() {
   app.replaceChildren();
 }
 
-// ---------- kirjautuminen ----------
-
-function showLogin(msg) {
-  clear();
-  logoutBtn.hidden = true;
-  const err = h('p', { class: 'error', role: 'alert', hidden: !msg }, msg || '');
-  const input = h('input', { id: 'pw', type: 'password', autocomplete: 'current-password', required: true });
-  const form = h(
-    'form',
-    { class: 'card stack', style: 'max-width:420px;margin:40px auto' },
-    h('h1', {}, 'Kirjaudu sisään'),
-    h('div', {}, h('label', { for: 'pw' }, 'Salasana'), input),
-    err,
-    h('button', { class: 'primary', type: 'submit' }, 'Kirjaudu')
-  );
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      await api('/api/login', { method: 'POST', body: JSON.stringify({ password: input.value }) });
-      route();
-    } catch (ex) {
-      if (ex.message !== 'login') {
-        err.textContent = ex.message;
-        err.hidden = false;
-      }
-    }
-  });
-  app.append(form);
-  input.focus();
-}
-
-logoutBtn.addEventListener('click', async () => {
-  await fetch('/api/logout', { method: 'POST' });
-  showLogin();
-});
 
 // ---------- etusivu ----------
 
@@ -137,8 +97,7 @@ async function showHome() {
       const r = await api('/api/campaigns', { method: 'POST', body: JSON.stringify({ url: url.value, theme: theme.value, goal: goal.value }) });
       location.hash = `#/k/${r.id}`;
     } catch (ex) {
-      if (ex.message === 'login') return;
-      err.textContent = ex.message;
+        err.textContent = ex.message;
       err.hidden = false;
       btn.disabled = false;
       btn.textContent = 'Luo kampanja';
@@ -184,7 +143,6 @@ async function showCampaign(id, tab) {
   try {
     c = await api(`/api/campaigns/${encodeURIComponent(id)}`);
   } catch (ex) {
-    if (ex.message === 'login') return;
     clear();
     app.append(h('p', { class: 'error' }, ex.message), h('a', { href: '#/' }, 'Takaisin etusivulle'));
     return;
@@ -404,15 +362,11 @@ function viewChecks(c) {
 
 async function route() {
   try {
-    const s = await api('/api/session');
-    if (s.required && !s.ok) return showLogin();
-    logoutBtn.hidden = !s.required;
     config = config || (await api('/api/config'));
     const m = location.hash.match(/^#\/k\/([\w-]+)(?:\/(\w+))?/);
     if (m) await showCampaign(m[1], m[2]);
     else await showHome();
   } catch (ex) {
-    if (ex.message === 'login') return;
     clear();
     app.append(h('p', { class: 'error', role: 'alert' }, ex.message));
   }
