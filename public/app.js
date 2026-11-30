@@ -36,6 +36,8 @@ async function api(path, opts = {}) {
 
 const fileUrl = (id, name) => `/api/campaigns/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`;
 const fmtDate = (s) => (s ? new Date(s).toLocaleString('fi-FI', { dateStyle: 'short', timeStyle: 'short' }) : '');
+// Postgresin JSONB ei säilytä avainten järjestystä, joten vaiheet näytetään kiinteässä järjestyksessä.
+const STEP_ORDER = ['profiili', 'dalton', 'strategia', 'zuckerberg', 'stefu'];
 const STATUS = { done: 'Valmis', running: 'Käynnissä', waiting: 'Odottaa Claudea', pending: 'Odottaa', failed: 'Epäonnistui', skipped: 'Ohitettu', ok: 'OK', warn: 'Tarkista', bad: 'Korjaa' };
 const badge = (s) => h('span', { class: `badge s-${s}` }, s === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, STATUS[s] || s);
 
@@ -158,7 +160,7 @@ async function showCampaign(id, tab) {
     h(
       'div',
       { class: 'steps' },
-      Object.values(c.steps).map((s) => h('div', { class: 'step' }, h('b', {}, s.label), h('div', { class: 'meta' }, s.desc), badge(s.status), s.note ? h('div', { class: 'meta' }, s.note) : null))
+      STEP_ORDER.filter((k) => c.steps[k]).map((k) => c.steps[k]).map((s) => h('div', { class: 'step' }, h('b', {}, s.label), h('div', { class: 'meta' }, s.desc), badge(s.status), s.note ? h('div', { class: 'meta' }, s.note) : null))
     )
   );
   if (c.error) app.append(h('p', { class: 'error', style: 'margin-top:16px', role: 'alert' }, c.error));
