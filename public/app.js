@@ -36,6 +36,8 @@ async function api(path, opts = {}) {
 
 const fileUrl = (id, name) => `/api/campaigns/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`;
 const fmtDate = (s) => (s ? new Date(s).toLocaleString('fi-FI', { dateStyle: 'short', timeStyle: 'short' }) : '');
+// Postgresin JSONB ei säilytä avainten järjestystä, joten vaiheet näytetään kiinteässä järjestyksessä.
+const STEP_ORDER = ['profiili', 'dalton', 'strategia', 'zuckerberg', 'stefu'];
 const STATUS = { done: 'Valmis', running: 'Käynnissä', waiting: 'Odottaa Claudea', pending: 'Odottaa', failed: 'Epäonnistui', skipped: 'Ohitettu', ok: 'OK', warn: 'Tarkista', bad: 'Korjaa' };
 const badge = (s) => h('span', { class: `badge s-${s}` }, s === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, STATUS[s] || s);
 
@@ -158,7 +160,7 @@ async function showCampaign(id, tab) {
     h(
       'div',
       { class: 'steps' },
-      Object.values(c.steps).map((s) => h('div', { class: 'step' }, h('b', {}, s.label), h('div', { class: 'meta' }, s.desc), badge(s.status), s.note ? h('div', { class: 'meta' }, s.note) : null))
+      STEP_ORDER.filter((k) => c.steps[k]).map((k) => c.steps[k]).map((s) => h('div', { class: 'step' }, h('b', {}, s.label), h('div', { class: 'meta' }, s.desc), badge(s.status), s.note ? h('div', { class: 'meta' }, s.note) : null))
     )
   );
   if (c.error) app.append(h('p', { class: 'error', style: 'margin-top:16px', role: 'alert' }, c.error));
@@ -178,7 +180,6 @@ async function showCampaign(id, tab) {
 
   const tabs = [
     ['yhteenveto', 'Yhteenveto', () => viewSummary(c)],
-    ['tarkastus', 'Sivutarkastus', () => viewDalton(c)],
     ['meta', 'Meta', () => viewMeta(c)],
     ['custobar', 'Custobar', () => viewEmail(c)],
     ['tarkistukset', 'Tarkistukset', () => viewChecks(c)],
@@ -256,12 +257,12 @@ function viewDalton(c) {
       h('div', { class: 'card' }, h('div', { class: 'meta' }, 'Selkolukuisuus (LIX)'), h('div', { class: 'score' }, d.lix ?? '–'))
     ),
     d.reportUrl ? h('p', { style: 'margin-top:16px' }, h('a', { href: d.reportUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Avaa koko raportti sivutarkastajassa →')) : null,
-    h('h2', {}, 'Osa-alueet'),
+    h('h3', {}, 'Osa-alueet'),
     h('div', { class: 'card table-wrap' }, h('table', {}, h('tbody', {}, d.parts.map((p) => h('tr', {}, h('td', {}, p.label), h('td', {}, `${p.points} / ${p.weight}`)))))),
     d.seoIssues.length
-      ? [h('h2', {}, 'SEO- ja GEO-havainnot'), h('div', { class: 'card table-wrap' }, h('table', {}, h('tbody', {}, d.seoIssues.map((i) => h('tr', {}, h('td', {}, badge(i.status)), h('td', {}, h('b', {}, i.label), h('div', { class: 'meta' }, i.result)))))))]
+      ? [h('h3', {}, 'SEO- ja GEO-havainnot'), h('div', { class: 'card table-wrap' }, h('table', {}, h('tbody', {}, d.seoIssues.map((i) => h('tr', {}, h('td', {}, badge(i.status)), h('td', {}, h('b', {}, i.label), h('div', { class: 'meta' }, i.result)))))))]
       : null,
-    h('h2', {}, 'Aiemmat tarkastukset'),
+    h('h3', {}, 'Aiemmat tarkastukset'),
     d.history.length
       ? h('div', { class: 'card table-wrap' }, h('table', {}, h('tbody', {}, d.history.map((x) => h('tr', {}, h('td', {}, fmtDate(x.checkedAt)), h('td', {}, x.score !== null ? `${x.score} / 100 ${x.grade || ''}` : '–'))))))
       : h('p', { class: 'meta' }, 'Ei aiempia tarkastuksia tälle sivulle.'),
@@ -358,11 +359,13 @@ function checkTable(items) {
 
 function viewChecks(c) {
   const k = c.checks || {};
-  const out = [h('p', { class: 'meta' }, 'Koneelliset tarkistukset ja agenttien oma tarkistuslista (laki, Metan käytännöt, SEO/GEO, Custobar).')];
+  const out = [h('p', { class: 'meta' }, 'Koneelliset tarkistukset, agenttien oma tarkistuslista (laki, Metan käytännöt, SEO/GEO, Custobar) ja John Daltonin sivutarkastus.')];
   for (const a of k.meta || []) out.push(h('h2', {}, `Meta: ${a.adId}`), checkTable(a.items));
   if (k.metaAi && k.metaAi.length) out.push(h('h2', {}, 'Meta: Zuckerbergin tarkistuslista'), checkTable(k.metaAi));
   if (k.email) out.push(h('h2', {}, 'Custobar-uutiskirje'), checkTable(k.email));
   if (k.emailAi && k.emailAi.length) out.push(h('h2', {}, 'Custobar: Stefun tarkistuslista'), checkTable(k.emailAi));
+  // John Daltonin sivutarkastus samassa näkymässä mainosten ja kirjeen tarkistusten kanssa.
+  out.push(h('h2', {}, 'Sivutarkastus (John Dalton)'), viewDalton(c));
   return out;
 }
 
