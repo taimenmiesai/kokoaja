@@ -105,3 +105,48 @@ test('ilman Daltonia kampanja tehdään silti, ilman Claudea ei', { timeout: 120
   assert.equal((await store.get('keskenerainen1')).status, 'failed');
   assert.equal((await store.list()).length, 3);
 });
+
+test('jonotila: Claude-ajo hakee tehtävät rajapinnasta ja kampanja valmistuu', { timeout: 180_000 }, async (t) => {
+  const { createQueueClaude } = require('../lib/queue');
+  const { server, url } = await serveSite();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kokoaja-q-'));
+  t.after(async () => {
+    server.close();
+    await closeBrowser();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const store = new FileStore(dir);
+  await store.init();
+  const pipeline = createPipeline({ store, claude: createQueueClaude(), dalton: null, collectProfile, renderCreative, renderEmail, allowPrivate: true });
+  assert.equal(pipeline.mode, 'queue');
+  const worker = fakeClaude(url.slice(0, -1));
+
+  const { campaign, done } = await pipeline.start({ url, theme: '', goal: 'liikenne' });
+  let c = await done;
+  assert.equal(c.status, 'waiting');
+  assert.equal(c.steps.profiili.status, 'done');
+  assert.equal(c.steps.strategia.status, 'waiting');
+
+  const keys = [];
+  for (;;) {
+    const task = await pipeline.nextTask();
+    if (!task) break;
+    keys.push(task.key);
+    assert.equal(task.campaign.id, campaign.id);
+    assert.equal(task.schema.type, 'object');
+    const bad = await pipeline.answerTask(task.id, { väärä: true });
+    assert.equal(bad.status, 422);
+    assert.ok(bad.issues.length > 0);
+    const output = await worker.generate({ system: task.system, schema: { parse: (x) => x } });
+    const ok = await pipeline.answerTask(task.id, output);
+    assert.ok(ok.ok, ok.error);
+    assert.equal((await pipeline.answerTask(task.id, output)).status, 409, 'samaan tehtävään ei vastata kahdesti');
+    c = await ok.done;
+  }
+  assert.deepEqual(keys, ['strategia', 'zuckerberg', 'stefu']);
+  assert.equal(c.status, 'done', c.error);
+  assert.equal(c.tasks, undefined);
+  assert.equal(c.profileData, undefined);
+  assert.ok(await store.getAsset(c.id, 'mainos-1-story.png'));
+  assert.ok(await store.getAsset(c.id, 'uutiskirje.html'));
+});

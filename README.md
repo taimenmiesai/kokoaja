@@ -23,11 +23,16 @@ Kampanjat ajetaan yksi kerrallaan, ja jonossa voi olla enintään kolme.
 
 | Muuttuja | Pakollinen | Mitä |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | kyllä | Clauden API-avain |
+| `ANTHROPIC_API_KEY` | ei | Clauden API-avain. Ilman sitä tekstit kirjoittaa ajastettu Claude-ajo, ks. [CLAUDE_AJO.md](CLAUDE_AJO.md). |
 | `DATABASE_URL` | Renderissä kyllä | Postgres (esim. Neonin ilmainen tietokanta). Ilman tätä tiedot tallennetaan kansioon `DATA_DIR` (oletus `./data`). |
 | `DALTON_URL` | ei | Sivutarkastajan osoite, esim. `https://sivutarkastaja.onrender.com` |
 | `DALTON_PASSWORD` | ei | Sivutarkastajan salasana |
 | `CLAUDE_MODEL` | ei | Oletus `claude-opus-5-5` |
+
+## Kaksi tapaa kirjoittaa tekstit
+
+- **API-avaimella**: kampanja valmistuu napin painalluksesta muutamassa minuutissa.
+- **Ilman API-avainta (Claude-ajo)**: sivu hakee profiilin ja sivutarkastuksen heti, ja tekstitehtävät jäävät jonoon. Ajastettu Claude Code -tehtävä käy kerran tunnissa, kirjoittaa tekstit Claude-tilauksella ja palauttaa ne, minkä jälkeen sivu tekee kuvat ja kirjeen. Ohje: [CLAUDE_AJO.md](CLAUDE_AJO.md).
 
 ## Käyttöönotto Renderissä
 

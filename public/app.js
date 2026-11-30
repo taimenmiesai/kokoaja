@@ -36,7 +36,7 @@ async function api(path, opts = {}) {
 
 const fileUrl = (id, name) => `/api/campaigns/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`;
 const fmtDate = (s) => (s ? new Date(s).toLocaleString('fi-FI', { dateStyle: 'short', timeStyle: 'short' }) : '');
-const STATUS = { done: 'Valmis', running: 'Käynnissä', pending: 'Odottaa', failed: 'Epäonnistui', skipped: 'Ohitettu', ok: 'OK', warn: 'Tarkista', bad: 'Korjaa' };
+const STATUS = { done: 'Valmis', running: 'Käynnissä', waiting: 'Odottaa Claudea', pending: 'Odottaa', failed: 'Epäonnistui', skipped: 'Ohitettu', ok: 'OK', warn: 'Tarkista', bad: 'Korjaa' };
 const badge = (s) => h('span', { class: `badge s-${s}` }, s === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, STATUS[s] || s);
 
 async function copyText(text, btn) {
@@ -83,7 +83,9 @@ async function showHome() {
       h('div', {}, h('label', { for: 'theme' }, 'Teema ', h('span', { class: 'hint' }, '(valinnainen)')), theme),
       h('div', {}, h('label', { for: 'goal' }, 'Tavoite'), goal)
     ),
-    !config.claude ? h('p', { class: 'note' }, 'Claude API -avain puuttuu palvelimelta (ANTHROPIC_API_KEY), joten kampanjan luonti epäonnistuu.') : null,
+    config.claudeMode === 'queue'
+      ? h('p', { class: 'note' }, 'Tekstit kirjoittaa ajastettu Claude-ajo kerran tunnissa. Sivu hakee profiilin ja sivutarkastuksen heti, ja kampanja valmistuu, kun Claude-ajo on käynyt.')
+      : null,
     !config.dalton ? h('p', { class: 'note' }, 'Sivutarkastajaa ei ole kytketty (DALTON_URL). Kampanjat tehdään ilman sivutarkastusta.') : null,
     err,
     h('div', { class: 'actions' }, btn)
@@ -163,6 +165,12 @@ async function showCampaign(id, tab) {
   if (c.status === 'running') {
     app.append(h('p', { class: 'meta', style: 'margin-top:16px' }, 'Kampanja syntyy. Tämä kestää yleensä 2–5 minuuttia. Sivu päivittyy itsestään.'));
     pollTimer = setTimeout(() => showCampaign(id, tab), 3000);
+    window.scrollTo(0, keepScroll);
+    return;
+  }
+  if (c.status === 'waiting') {
+    app.append(h('p', { class: 'meta', style: 'margin-top:16px' }, 'Kampanja odottaa ajastettua Claude-ajoa, joka käy kerran tunnissa ja kirjoittaa kaikki tekstit kerralla. Sivu päivittyy itsestään.'));
+    pollTimer = setTimeout(() => showCampaign(id, tab), 30000);
     window.scrollTo(0, keepScroll);
     return;
   }
