@@ -222,13 +222,13 @@ function viewSummary(c) {
     h(
       'div',
       { class: 'card table-wrap' },
-      h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Vaihe'), h('th', {}, 'Ajoitus'), h('th', {}, 'Kanavat'), h('th', {}, 'Mitä'))), h('tbody', {}, s.timeline.map((t) => h('tr', {}, h('td', {}, t.phase), h('td', {}, t.timing), h('td', {}, t.channels.join(', ')), h('td', {}, t.what)))))
+      rtable(['Vaihe', 'Ajoitus', 'Kanavat', 'Mitä'], s.timeline.map((t) => [t.phase, t.timing, t.channels.join(', '), t.what]))
     ),
     h('h2', {}, 'Mittarit'),
     h(
       'div',
       { class: 'card table-wrap' },
-      h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Mittari'), h('th', {}, 'Tavoite'), h('th', {}, 'Miksi'))), h('tbody', {}, s.kpis.map((k) => h('tr', {}, h('td', {}, k.metric), h('td', {}, k.target), h('td', {}, k.why)))))
+      rtable(['Mittari', 'Tavoite', 'Miksi'], s.kpis.map((k) => [k.metric, k.target, k.why]))
     ),
     h('h2', {}, 'Sivuston ilme'),
     h(
@@ -349,11 +349,21 @@ function viewEmail(c) {
   ];
 }
 
+/** Taulukko, joka kapealla näytöllä pinoutuu riveittäin (sarakkeen nimi solun edessä). */
+function rtable(headers, rows) {
+  return h(
+    'table',
+    { class: 'rtable' },
+    h('thead', {}, h('tr', {}, headers.map((t) => h('th', {}, t)))),
+    h('tbody', {}, rows.map((r) => h('tr', {}, r.map((v, i) => h('td', { 'data-label': headers[i] }, v)))))
+  );
+}
+
 function checkTable(items) {
   return h(
     'div',
     { class: 'card table-wrap' },
-    h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Tila'), h('th', {}, 'Alue'), h('th', {}, 'Tarkistus'), h('th', {}, 'Tieto'))), h('tbody', {}, items.map((i) => h('tr', {}, h('td', {}, badge(i.status)), h('td', {}, i.area), h('td', {}, i.check), h('td', { class: 'meta' }, i.note)))))
+    rtable(['Tila', 'Alue', 'Tarkistus', 'Tieto'], items.map((i) => [badge(i.status), i.area, i.check, h('span', { class: 'meta' }, i.note)]))
   );
 }
 
