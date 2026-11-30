@@ -67,3 +67,27 @@ test('sisäverkon osoitteet estetään oletuksena', async (t) => {
   assert.equal(r.status, 400);
   assert.match((await r.json()).error, /Sisäverkon/);
 });
+
+test('Claude-ajon rajapinta: seuraava tehtävä ja vastaus', async (t) => {
+  const answers = [];
+  const { req } = await start(t, {
+    pipeline: {
+      mode: 'queue',
+      start: async () => ({ campaign: { id: 'x' }, done: Promise.resolve() }),
+      nextTask: async () => ({ id: 'k1.strategia', key: 'strategia' }),
+      answerTask: async (id, output) => {
+        answers.push([id, output]);
+        return output.ok ? { ok: true, done: Promise.resolve() } : { status: 422, error: 'Vastaus ei vastaa skeemaa.', issues: ['a: puuttuu'] };
+      },
+    },
+  });
+  assert.equal((await (await req('/api/config')).json()).claudeMode, 'queue');
+  assert.deepEqual(await (await req('/api/tasks/next')).json(), { task: { id: 'k1.strategia', key: 'strategia' } });
+  const big = 'x'.repeat(100_000);
+  let r = await req('/api/tasks/k1.strategia', { method: 'POST', body: JSON.stringify({ output: { ok: true, big } }) });
+  assert.equal(r.status, 200);
+  r = await req('/api/tasks/k1.strategia', { method: 'POST', body: JSON.stringify({ output: {} }) });
+  assert.equal(r.status, 422);
+  assert.deepEqual((await r.json()).issues, ['a: puuttuu']);
+  assert.equal(answers.length, 2);
+});

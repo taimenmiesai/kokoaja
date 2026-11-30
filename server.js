@@ -6,6 +6,7 @@ const { parseUserUrl, checkHost, UrlError } = require('./lib/urlguard');
 const { createStore } = require('./lib/store');
 const { createDalton } = require('./lib/dalton');
 const { createClaude } = require('./lib/claude');
+const { createQueueClaude } = require('./lib/queue');
 const { createPipeline } = require('./lib/pipeline');
 const { GOALS } = require('./lib/agents');
 
@@ -19,7 +20,7 @@ function createApp({ store, pipeline, allowPrivate = ALLOW_PRIVATE, info = {} })
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '20kb' }));
+  app.use((req, res, next) => (req.path.startsWith('/api/tasks/') ? next() : express.json({ limit: '20kb' })(req, res, next)));
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -33,6 +34,7 @@ function createApp({ store, pipeline, allowPrivate = ALLOW_PRIVATE, info = {} })
       goals: Object.entries(GOALS).map(([key, g]) => ({ key, label: g.label })),
       dalton: Boolean(info.dalton),
       claude: Boolean(info.claude),
+      claudeMode: pipeline.mode || 'api',
       store: store.kind,
     });
   });
@@ -58,6 +60,26 @@ function createApp({ store, pipeline, allowPrivate = ALLOW_PRIVATE, info = {} })
     const { campaign, done } = await pipeline.start({ url: url.href, theme, goal });
     done.finally(() => queued--);
     res.status(202).json({ id: campaign.id });
+  });
+
+  // Claude-ajon rajapinta (jonotila): hae seuraava tekstitehtävä ja palauta vastaus.
+  // ?wait=sekunnit odottaa enintään niin kauan, että tehtävä ilmestyy.
+  app.get('/api/tasks/next', async (req, res) => {
+    if (!pipeline.nextTask) return res.json({ task: null });
+    const until = Date.now() + Math.min(Math.max(Number(req.query.wait) || 0, 0), 120) * 1000;
+    for (;;) {
+      const task = await pipeline.nextTask();
+      if (task || Date.now() >= until || req.socket.destroyed) return res.json({ task });
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  });
+
+  app.post('/api/tasks/:id', express.json({ limit: '1mb' }), async (req, res) => {
+    if (!pipeline.answerTask) return res.status(404).json({ error: 'Jonotila ei ole käytössä.' });
+    const r = await pipeline.answerTask(req.params.id, (req.body || {}).output);
+    if (!r.ok) return res.status(r.status).json({ error: r.error, issues: r.issues || [] });
+    r.done.catch((err) => console.error('Kampanjan jatkaminen epäonnistui:', err));
+    res.json({ ok: true });
   });
 
   app.get('/api/campaigns', async (req, res) => {
@@ -96,7 +118,7 @@ function createApp({ store, pipeline, allowPrivate = ALLOW_PRIVATE, info = {} })
 
 async function main() {
   const store = await createStore();
-  const claude = createClaude();
+  const claude = createClaude() || createQueueClaude();
   const dalton = createDalton({ baseUrl: process.env.DALTON_URL, password: process.env.DALTON_PASSWORD });
   const { collectProfile } = require('./lib/profile');
   const { renderCreative, renderEmail } = require('./lib/render');
@@ -104,7 +126,7 @@ async function main() {
   const app = createApp({ store, pipeline, info: { claude, dalton } });
   app.listen(PORT, () => {
     console.log(`Kokoaja käynnissä portissa ${PORT}. Arkisto: ${store.kind}.`);
-    if (!claude) console.warn('ANTHROPIC_API_KEY puuttuu: kampanjoita ei voi luoda.');
+    if (claude.mode === 'queue') console.log('ANTHROPIC_API_KEY puuttuu: tekstit kirjoittaa ajastettu Claude-ajo (/api/tasks).');
     if (!dalton) console.warn('DALTON_URL puuttuu: kampanjat tehdään ilman sivutarkastusta.');
   });
 }
