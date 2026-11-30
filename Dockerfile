@@ -13,6 +13,9 @@ COPY server.js ./
 COPY lib ./lib
 COPY public ./public
 
+# Ilman DATABASE_URL-muuttujaa kampanjat tallennetaan tähän kansioon.
+RUN mkdir -p /app/data && chown pwuser /app/data
+
 USER pwuser
 EXPOSE 3000
 CMD ["node", "server.js"]
