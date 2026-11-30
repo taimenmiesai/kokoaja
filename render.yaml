@@ -1,0 +1,21 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: kokoaja
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      # Claude API -avain (https://console.anthropic.com).
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      # Kokoajan oma tietokanta (esim. ilmainen Neon). Ei sivutarkastajan tietokanta.
+      - key: DATABASE_URL
+        sync: false
+      # John Dalton = sivutarkastajan osoite ja sen CHECK_PASSWORD.
+      - key: DALTON_URL
+        sync: false
+      - key: DALTON_PASSWORD
+        sync: false

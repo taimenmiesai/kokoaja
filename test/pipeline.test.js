@@ -1,0 +1,107 @@
+'use strict';
+
+// Koko ketju oikealla selaimella paikallista testisivustoa vasten. Claude ja Dalton
+// korvataan testivastauksilla, joten testi ei käytä verkkoa eikä API-avaimia.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const os = require('node:os');
+const path = require('node:path');
+const fs = require('node:fs/promises');
+const { FileStore } = require('../lib/store');
+const { createPipeline } = require('../lib/pipeline');
+const { collectProfile } = require('../lib/profile');
+const { renderCreative, renderEmail } = require('../lib/render');
+const { closeBrowser } = require('../lib/browser');
+const { serveSite, fakeClaude } = require('./helpers');
+
+test('kampanja syntyy osoitteesta: profiili, Dalton, strategia, Meta ja uutiskirje', { timeout: 180_000 }, async (t) => {
+  const { server, url } = await serveSite();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kokoaja-'));
+  t.after(async () => {
+    server.close();
+    await closeBrowser();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const origin = url.slice(0, -1);
+  const store = new FileStore(dir);
+  await store.init();
+  const claude = fakeClaude(origin);
+  const dalton = {
+    analyze: async () => ({ id: 'r1', url, title: 'Puuverstas', overall: { score: 90, grade: 'A', parts: [] }, contrast: { failingPairs: 0 }, links: [], readability: { lix: 38 }, seo: null, history: [] }),
+    reportUrl: (id) => `https://dalton.test/?id=${id}`,
+  };
+  const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, allowPrivate: true });
+  const { campaign, done } = await pipeline.start({ url, theme: 'tammipöydät', goal: 'liikenne' });
+  assert.equal((await store.get(campaign.id)).status, 'running');
+  const c = await done;
+
+  assert.equal(c.status, 'done', c.error);
+  assert.deepEqual(Object.values(c.steps).map((s) => s.status), ['done', 'done', 'done', 'done', 'done']);
+  assert.equal(claude.calls.length, 3);
+
+  // Sivuprofiili ja ilme
+  assert.equal(c.profile.siteName, 'Puuverstas');
+  assert.equal(c.profile.brand.primary, '#2E7D5B');
+  assert.equal(c.profile.images.length, 2);
+  assert.match(c.profile.logo, /logo\.svg$/);
+  assert.equal(c.dalton.score, 90);
+
+  // Strategia: vieras kohdesivu korvataan syötetyllä osoitteella.
+  assert.equal(c.strategy.landingPages[1].url, url);
+
+  // Meta: UTM, oma sivusto, kuvat
+  const [a1, a2] = c.meta.ads;
+  assert.match(a1.links.facebook, /utm_source=facebook&utm_medium=paid_social&utm_campaign=puuverstas-\d{4}-\d{2}-\d{2}&utm_content=mainos-1-feed/);
+  assert.match(a1.links.facebook, /\?x=1&/);
+  assert.equal(a2.landingUrl, url, 'vieras kohdesivu korvataan');
+  assert.match(a2.imageUrl, /kuva1\.svg$/, 'olematon kuvanumero korvataan ensimmäisellä kuvalla');
+  assert.deepEqual(a1.instagram.hashtags[0], 'tammipöytä');
+  assert.equal(c.meta.apiPreview.campaign.objective, 'OUTCOME_TRAFFIC');
+  assert.equal(c.meta.apiPreview.campaign.status, 'PAUSED');
+  for (const ad of c.meta.ads) {
+    for (const f of ['facebook', 'instagram', 'story']) {
+      const asset = await store.getAsset(c.id, ad.assets[f]);
+      assert.ok(asset && asset.data.length > 5000, `${ad.id} ${f} renderöity`);
+      assert.equal(asset.data.subarray(1, 4).toString(), 'PNG');
+    }
+  }
+
+  // Uutiskirje
+  const html = (await store.getAsset(c.id, 'uutiskirje.html')).data.toString();
+  assert.match(html, /utm_source=uutiskirje&amp;utm_medium=email/);
+  assert.match(html, /#2E7D5B/i);
+  assert.ok((await store.getAsset(c.id, 'uutiskirje-mobiili.jpg')).data.length > 5000);
+  // Testisivusto on http-osoitteessa, joten vain https-tarkistus saa hälyttää.
+  assert.deepEqual(c.checks.email.filter((x) => x.status === 'bad').map((x) => x.check), ['Linkit ovat https- tai mailto-muotoisia']);
+});
+
+test('ilman Daltonia kampanja tehdään silti, ilman Claudea ei', { timeout: 120_000 }, async (t) => {
+  const { server, url } = await serveSite();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kokoaja-'));
+  t.after(async () => {
+    server.close();
+    await closeBrowser();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const store = new FileStore(dir);
+  await store.init();
+  const fakeRender = async () => Buffer.from('png');
+  const fakeEmail = async () => ({ desktop: Buffer.from('a'), mobile: Buffer.from('b') });
+  const p1 = createPipeline({ store, claude: fakeClaude(url.slice(0, -1)), dalton: null, collectProfile, renderCreative: fakeRender, renderEmail: fakeEmail, allowPrivate: true });
+  const c1 = await (await p1.start({ url, goal: 'liidit' })).done;
+  assert.equal(c1.status, 'done', c1.error);
+  assert.equal(c1.steps.dalton.status, 'skipped');
+  assert.equal(c1.dalton, null);
+
+  const p2 = createPipeline({ store, claude: null, dalton: null, collectProfile, renderCreative: fakeRender, renderEmail: fakeEmail, allowPrivate: true, log: { error() {} } });
+  const c2 = await (await p2.start({ url, goal: 'liikenne' })).done;
+  assert.equal(c2.status, 'failed');
+  assert.match(c2.error, /ANTHROPIC_API_KEY/);
+
+  // Uudelleenkäynnistys merkitsee keskeneräiset epäonnistuneiksi.
+  await store.save({ ...c2, id: 'keskenerainen1', status: 'running', steps: { a: { status: 'running' } } });
+  await new FileStore(dir).init();
+  assert.equal((await store.get('keskenerainen1')).status, 'failed');
+  assert.equal((await store.list()).length, 3);
+});

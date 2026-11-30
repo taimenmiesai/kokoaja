@@ -1,0 +1,32 @@
+{
+  "name": "kokoaja",
+  "version": "0.1.0",
+  "description": "Kokoaa agentit yhteen: osoitteesta kampanjarakenne, Meta-mainokset ja Custobar-uutiskirje tarkasteltavaksi.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "ALLOW_PRIVATE_URLS=1 node server.js",
+    "test": "node --test test/*.test.js",
+    "postinstall": "playwright install chromium || echo 'Asenna selain käsin: npx playwright install chromium'"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/taimenmiesai/kokoaja.git"
+  },
+  "license": "UNLICENSED",
+  "bugs": {
+    "url": "https://github.com/taimenmiesai/kokoaja/issues"
+  },
+  "homepage": "https://github.com/taimenmiesai/kokoaja#readme",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "express": "^5.3.0",
+    "pg": "^8.23.1",
+    "playwright": "1.63.0",
+    "zod": "^4.6.7"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}
