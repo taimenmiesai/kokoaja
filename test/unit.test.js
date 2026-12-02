@@ -151,3 +151,22 @@ test('Dalton herätetään ensin ja käynnistyksen 502 yritetään uudelleen', a
   const dead = createDalton({ baseUrl: 'https://d.test', fetchImpl: async () => new Response('', { status: 502 }), sleep: async () => {} });
   await assert.rejects(dead.analyze('https://a.fi/'), /ei herännyt/);
 });
+
+test('aikataulu: Suomen aika, oletukset ja tarkistukset', () => {
+  const o = require('../lib/options');
+  assert.equal(o.helsinkiToIso('2026-12-07T09:00'), '2026-12-07T07:00:00.000Z');
+  assert.equal(o.helsinkiToIso('2026-07-07T09:00'), '2026-07-07T06:00:00.000Z', 'kesäaika');
+  assert.equal(o.helsinkiToIso('2026-02-31T09:00'), null);
+  assert.equal(o.helsinkiToIso('7.12.2026'), null);
+  assert.equal(o.isoToHelsinki('2026-12-07T07:00:00.000Z'), '2026-12-07T09:00');
+  assert.equal(o.formatFi('2026-12-07T07:00:00.000Z'), 'ma 7.12.2026 klo 9.00');
+  // Perjantaina oletusalku on maanantai klo 9.
+  assert.deepEqual(o.defaultSchedule(new Date('2026-12-04T10:00:00Z')), {
+    start: '2026-12-07T07:00:00.000Z',
+    end: '2026-12-21T07:00:00.000Z',
+    emailSendAt: '2026-12-07T07:00:00.000Z',
+  });
+  const checks = o.checkSchedule({ start: '2026-12-01T07:00:00.000Z', end: '2026-12-02T07:00:00.000Z', emailSendAt: '2026-12-05T07:00:00.000Z' }, { createdAt: '2026-12-02T06:00:00.000Z' });
+  assert.deepEqual(checks.map((c) => c.status), ['warn', 'warn', 'warn']);
+  assert.equal(o.channelsOf({}).length, 3, 'vanhoissa kampanjoissa kaikki kanavat');
+});

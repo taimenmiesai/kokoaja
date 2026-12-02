@@ -10,6 +10,7 @@ const { createQueueClaude } = require('./lib/queue');
 const { createPipeline } = require('./lib/pipeline');
 const { createRoutine } = require('./lib/routine');
 const { GOALS } = require('./lib/agents');
+const { CHANNELS, parseOptions, OptionsError, defaultSchedule, isoToHelsinki } = require('./lib/options');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ALLOW_PRIVATE = process.env.ALLOW_PRIVATE_URLS === '1';
@@ -31,8 +32,12 @@ function createApp({ store, pipeline, routine = null, allowPrivate = ALLOW_PRIVA
   app.get('/healthz', (req, res) => res.type('text').send('ok'));
 
   app.get('/api/config', (req, res) => {
+    const def = defaultSchedule();
     res.json({
       goals: Object.entries(GOALS).map(([key, g]) => ({ key, label: g.label })),
+      channels: Object.entries(CHANNELS).map(([key, label]) => ({ key, label })),
+      // Lomakkeen oletusajat Suomen aikaa (datetime-local-muoto).
+      scheduleDefaults: { start: isoToHelsinki(def.start), end: isoToHelsinki(def.end), emailSendAt: isoToHelsinki(def.emailSendAt) },
       dalton: Boolean(info.dalton),
       claude: Boolean(info.claude),
       claudeMode: pipeline.mode || 'api',
@@ -56,9 +61,16 @@ function createApp({ store, pipeline, routine = null, allowPrivate = ALLOW_PRIVA
     }
     const theme = String(body.theme || '').trim().slice(0, 200);
     const goal = GOALS[body.goal] ? body.goal : 'liikenne';
+    let options;
+    try {
+      options = parseOptions(body);
+    } catch (err) {
+      if (err instanceof OptionsError) return res.status(400).json({ error: err.message });
+      throw err;
+    }
     if (queued >= MAX_QUEUE) return res.status(503).json({ error: 'Jonossa on jo useampi kampanja. Odota, että ne valmistuvat.' });
     queued++;
-    const { campaign, done } = await pipeline.start({ url: url.href, theme, goal });
+    const { campaign, done } = await pipeline.start({ url: url.href, theme, goal, ...options });
     done.finally(() => queued--);
     // Jonotilassa uusi kampanja käynnistää Claude-ajon, ellei ajo ole jo käynnissä.
     if (routine && pipeline.mode === 'queue') routine.fire(`Uusi kampanja ${campaign.id}: ${url.href}`);

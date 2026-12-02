@@ -35,6 +35,12 @@ async function api(path, opts = {}) {
 }
 
 const fileUrl = (id, name) => `/api/campaigns/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`;
+const fmtTime = (s) =>
+  s ? new Date(s).toLocaleString('fi-FI', { timeZone: 'Europe/Helsinki', weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+const ALL_CHANNELS = ['facebook', 'instagram', 'uutiskirje'];
+const channelsOf = (c) => (Array.isArray(c.channels) && c.channels.length ? c.channels : ALL_CHANNELS);
+const channelLabel = (k) => ((config && config.channels.find((x) => x.key === k)) || { label: k }).label;
+const scheduleText = (sc) => (sc ? `${fmtTime(sc.start)} – ${sc.end ? fmtTime(sc.end) : 'ei loppua'}` : '');
 const fmtDate = (s) => (s ? new Date(s).toLocaleString('fi-FI', { dateStyle: 'short', timeStyle: 'short' }) : '');
 // Postgresin JSONB ei säilytä avainten järjestystä, joten vaiheet näytetään kiinteässä järjestyksessä.
 const STEP_ORDER = ['profiili', 'dalton', 'strategia', 'zuckerberg', 'stefu'];
@@ -73,6 +79,23 @@ async function showHome() {
   const goal = h('select', { id: 'goal', name: 'goal' }, config.goals.map((g) => h('option', { value: g.key }, g.label)));
   const err = h('p', { class: 'error', role: 'alert', hidden: true });
   const btn = h('button', { class: 'primary', type: 'submit' }, 'Luo kampanja');
+  const chBoxes = config.channels.map((ch) => h('input', { type: 'checkbox', id: `ch-${ch.key}`, name: 'channels', value: ch.key, checked: true }));
+  const d = config.scheduleDefaults;
+  const start = h('input', { type: 'datetime-local', id: 'start', name: 'start', value: d.start, required: true });
+  const end = h('input', { type: 'datetime-local', id: 'end', name: 'end', value: d.end });
+  const send = h('input', { type: 'datetime-local', id: 'send', name: 'send', value: d.emailSendAt });
+  const sendWrap = h('div', {}, h('label', { for: 'send' }, 'Uutiskirje lähtee'), send);
+  const newsletterBox = chBoxes.find((b) => b.value === 'uutiskirje');
+  const syncSend = () => (sendWrap.hidden = !(newsletterBox && newsletterBox.checked));
+  if (newsletterBox) newsletterBox.addEventListener('change', syncSend);
+  syncSend();
+  // Kun alku muuttuu, kirjeen oletuslähetys seuraa sitä, ellei sitä ole muutettu käsin.
+  let sendTouched = false;
+  send.addEventListener('input', () => (sendTouched = true));
+  start.addEventListener('input', () => {
+    if (!sendTouched) send.value = start.value;
+  });
+  for (const el of [...chBoxes, start, end, send]) el.addEventListener('input', () => (err.hidden = true));
   const form = h(
     'form',
     { class: 'card stack' },
@@ -85,6 +108,24 @@ async function showHome() {
       h('div', {}, h('label', { for: 'theme' }, 'Teema ', h('span', { class: 'hint' }, '(valinnainen)')), theme),
       h('div', {}, h('label', { for: 'goal' }, 'Tavoite'), goal)
     ),
+    h(
+      'fieldset',
+      { class: 'checks' },
+      h('legend', {}, 'Kanavat'),
+      config.channels.map((ch, i) => h('label', { class: 'check', for: `ch-${ch.key}` }, chBoxes[i], ch.label))
+    ),
+    h(
+      'fieldset',
+      {},
+      h('legend', {}, 'Aikataulu ', h('span', { class: 'hint' }, '(Suomen aikaa, ei ajasteta mitään)')),
+      h(
+        'div',
+        { class: 'row3' },
+        h('div', {}, h('label', { for: 'start' }, 'Alkaa'), start),
+        h('div', {}, h('label', { for: 'end' }, 'Päättyy ', h('span', { class: 'hint' }, '(valinnainen)')), end),
+        sendWrap
+      )
+    ),
     config.claudeMode === 'queue'
       ? h('p', { class: 'note' }, 'Tekstit kirjoittaa ajastettu Claude-ajo kerran tunnissa. Sivu hakee profiilin ja sivutarkastuksen heti, ja kampanja valmistuu, kun Claude-ajo on käynyt.')
       : null,
@@ -95,10 +136,19 @@ async function showHome() {
   url.addEventListener('input', () => (err.hidden = true));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const channels = chBoxes.filter((b) => b.checked).map((b) => b.value);
+    if (!channels.length) {
+      err.textContent = 'Valitse vähintään yksi kanava.';
+      err.hidden = false;
+      chBoxes[0].focus();
+      return;
+    }
     btn.disabled = true;
     btn.textContent = 'Käynnistetään…';
     try {
-      const r = await api('/api/campaigns', { method: 'POST', body: JSON.stringify({ url: url.value, theme: theme.value, goal: goal.value }) });
+      const payload = { url: url.value, theme: theme.value, goal: goal.value, channels, start: start.value, end: end.value };
+      if (channels.includes('uutiskirje')) payload.emailSendAt = send.value;
+      const r = await api('/api/campaigns', { method: 'POST', body: JSON.stringify(payload) });
       location.hash = `#/k/${r.id}`;
     } catch (ex) {
         err.textContent = ex.message;
@@ -157,6 +207,7 @@ async function showCampaign(id, tab) {
     h('p', {}, h('a', { href: '#/' }, '← Kaikki kampanjat')),
     h('h1', {}, c.title || c.url),
     h('p', { class: 'meta' }, [c.url, c.theme && `teema: ${c.theme}`, config && (config.goals.find((g) => g.key === c.goal) || {}).label, fmtDate(c.createdAt)].filter(Boolean).join(' · ')),
+    h('p', { class: 'meta' }, [`Kanavat: ${channelsOf(c).map(channelLabel).join(', ')}`, c.schedule && `Kampanja-aika: ${scheduleText(c.schedule)}`].filter(Boolean).join(' · ')),
     h(
       'div',
       { class: 'steps' },
@@ -178,12 +229,13 @@ async function showCampaign(id, tab) {
   }
   if (!c.strategy) return;
 
+  const ch = channelsOf(c);
   const tabs = [
     ['yhteenveto', 'Yhteenveto', () => viewSummary(c)],
-    ['meta', 'Meta', () => viewMeta(c)],
-    ['custobar', 'Custobar', () => viewEmail(c)],
+    (ch.includes('facebook') || ch.includes('instagram')) && ['meta', 'Meta', () => viewMeta(c)],
+    ch.includes('uutiskirje') && ['custobar', 'Custobar', () => viewEmail(c)],
     ['tarkistukset', 'Tarkistukset', () => viewChecks(c)],
-  ];
+  ].filter(Boolean);
   const active = tabs.find((t) => t[0] === tab) ? tab : 'yhteenveto';
   const panel = h('section', { id: 'panel', role: 'tabpanel' });
   const bar = h(
@@ -207,7 +259,18 @@ function viewSummary(c) {
       h('h2', { style: 'margin-top:0' }, 'Ydinviesti'),
       h('p', { style: 'font-size:19px;font-weight:600' }, s.coreMessage),
       h('p', {}, s.siteSummary),
-      h('dl', { class: 'kv' }, h('dt', {}, 'Mainostetaan'), h('dd', {}, s.offering), h('dt', {}, 'Hakusana'), h('dd', {}, s.focusKeyword), h('dt', {}, 'Sävy'), h('dd', {}, s.tone)),
+      h(
+        'dl',
+        { class: 'kv' },
+        h('dt', {}, 'Mainostetaan'),
+        h('dd', {}, s.offering),
+        h('dt', {}, 'Hakusana'),
+        h('dd', {}, s.focusKeyword),
+        h('dt', {}, 'Sävy'),
+        h('dd', {}, s.tone),
+        c.schedule ? [h('dt', {}, 'Kampanja-aika'), h('dd', {}, scheduleText(c.schedule))] : null,
+        c.schedule && c.schedule.emailSendAt ? [h('dt', {}, 'Uutiskirje lähtee'), h('dd', {}, fmtTime(c.schedule.emailSendAt))] : null
+      ),
       h('div', { class: 'chips' }, s.secondaryKeywords.map((k) => h('span', {}, k))),
       h('div', {}, h('b', {}, 'Tekoälytiivistelmä: '), s.aiSummary)
     ),
@@ -292,23 +355,27 @@ function viewMeta(c) {
           h(
             'div',
             { class: 'shots' },
-            h('a', { href: fileUrl(c.id, ad.assets.facebook), target: '_blank', class: 'shot-fb' }, h('img', { class: 'shot-fb', src: fileUrl(c.id, ad.assets.facebook), alt: `Facebook-mainos: ${ad.headline}`, loading: 'lazy' })),
-            h('a', { href: fileUrl(c.id, ad.assets.instagram), target: '_blank' }, h('img', { src: fileUrl(c.id, ad.assets.instagram), alt: `Instagram-julkaisu: ${ad.headline}`, loading: 'lazy' })),
-            h('a', { href: fileUrl(c.id, ad.assets.story), target: '_blank' }, h('img', { src: fileUrl(c.id, ad.assets.story), alt: `Instagram-story: ${ad.story.headline}`, loading: 'lazy' }))
+            ad.assets.facebook
+              ? h('a', { href: fileUrl(c.id, ad.assets.facebook), target: '_blank', class: 'shot-fb' }, h('img', { class: 'shot-fb', src: fileUrl(c.id, ad.assets.facebook), alt: `Facebook-mainos: ${ad.headline}`, loading: 'lazy' }))
+              : null,
+            ad.assets.instagram ? h('a', { href: fileUrl(c.id, ad.assets.instagram), target: '_blank' }, h('img', { src: fileUrl(c.id, ad.assets.instagram), alt: `Instagram-julkaisu: ${ad.headline}`, loading: 'lazy' })) : null,
+            ad.assets.story ? h('a', { href: fileUrl(c.id, ad.assets.story), target: '_blank' }, h('img', { src: fileUrl(c.id, ad.assets.story), alt: `Instagram-story: ${ad.story.headline}`, loading: 'lazy' })) : null
           ),
           h(
             'div',
             {},
             h('p', { class: 'meta' }, `Ryhmä: ${ad.adSetName} · CTA: ${ad.facebook.cta}`),
-            copyBlock('Facebook: ensisijainen teksti', ad.facebook.primaryText),
-            copyBlock('Facebook: otsikko', ad.facebook.headline),
-            copyBlock('Facebook: kuvaus', ad.facebook.description),
-            copyBlock('Instagram: teksti', ad.instagram.caption + '\n\n' + ad.instagram.hashtags.map((t) => '#' + t).join(' ')),
-            copyBlock('Story: CTA-painike', ad.story.ctaHint),
-            copyBlock('Linkki (syöte)', ad.links.facebook),
-            copyBlock('Linkki (story)', ad.links.story),
+            ad.assets.facebook
+              ? [copyBlock('Facebook: ensisijainen teksti', ad.facebook.primaryText), copyBlock('Facebook: otsikko', ad.facebook.headline), copyBlock('Facebook: kuvaus', ad.facebook.description)]
+              : null,
+            ad.assets.instagram
+              ? [copyBlock('Instagram: teksti', ad.instagram.caption + '\n\n' + ad.instagram.hashtags.map((t) => '#' + t).join(' ')), copyBlock('Story: CTA-painike', ad.story.ctaHint)]
+              : null,
+            ad.links.facebook ? copyBlock('Linkki (Facebook)', ad.links.facebook) : null,
+            ad.links.instagram ? copyBlock('Linkki (Instagram)', ad.links.instagram) : null,
+            ad.links.story ? copyBlock('Linkki (story)', ad.links.story) : null,
             h('p', { class: 'meta' }, 'Kuvan alt-teksti: ', ad.imageAlt),
-            h('div', { class: 'actions' }, ['facebook', 'instagram', 'story'].map((f) => h('a', { href: fileUrl(c.id, ad.assets[f]) + '?download=1' }, `Lataa ${f}`)))
+            h('div', { class: 'actions' }, Object.keys(ad.assets).map((f) => h('a', { href: fileUrl(c.id, ad.assets[f]) + '?download=1' }, `Lataa ${f}`)))
           )
         )
       )
@@ -330,6 +397,7 @@ function viewEmail(c) {
     h(
       'div',
       { class: 'card stack' },
+      e.sendAt ? h('p', {}, h('b', {}, 'Lähetysaika: '), fmtTime(e.sendAt), h('span', { class: 'meta' }, ' (ajasta Custobarissa, kokoaja ei lähetä)')) : null,
       copyBlock('Aiherivi', e.subject),
       copyBlock('Esikatseluteksti', e.preheader),
       h('div', { class: 'actions' }, htmlBtn, h('a', { href: fileUrl(c.id, e.assets.html) + '?download=1' }, 'Lataa HTML'), h('a', { href: fileUrl(c.id, e.assets.text) + '?download=1' }, 'Lataa tekstiversio')),
@@ -360,6 +428,7 @@ function checkTable(items) {
 function viewChecks(c) {
   const k = c.checks || {};
   const out = [h('p', { class: 'meta' }, 'Koneelliset tarkistukset, agenttien oma tarkistuslista (laki, Metan käytännöt, SEO/GEO, Custobar) ja John Daltonin sivutarkastus.')];
+  if (k.schedule && k.schedule.length) out.push(h('h2', {}, 'Aikataulu'), checkTable(k.schedule));
   for (const a of k.meta || []) out.push(h('h2', {}, `Meta: ${a.adId}`), checkTable(a.items));
   if (k.metaAi && k.metaAi.length) out.push(h('h2', {}, 'Meta: Zuckerbergin tarkistuslista'), checkTable(k.metaAi));
   if (k.email) out.push(h('h2', {}, 'Custobar-uutiskirje'), checkTable(k.email));

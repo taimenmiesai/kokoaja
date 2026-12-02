@@ -113,3 +113,32 @@ test('API-tilassa Claude-ajoa ei käynnistetä', async (t) => {
   await req('/api/campaigns', { method: 'POST', body: JSON.stringify({ url: 'https://puu.example' }) });
   assert.equal(fired.length, 0);
 });
+
+test('kanavat ja aikataulu tarkistetaan ja välitetään kampanjalle', async (t) => {
+  const { req, started } = await start(t);
+  const cfg = await (await req('/api/config')).json();
+  assert.deepEqual(cfg.channels.map((c) => c.key), ['facebook', 'instagram', 'uutiskirje']);
+  assert.match(cfg.scheduleDefaults.start, /^\d{4}-\d{2}-\d{2}T09:00$/);
+
+  const post = (body) => req('/api/campaigns', { method: 'POST', body: JSON.stringify({ url: 'puu.example', ...body }) });
+  let r = await post({ channels: [] });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /vähintään yksi kanava/);
+  r = await post({ start: '2030-03-10T09:00', end: '2030-03-09T09:00' });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /Loppu on ennen alkua/);
+  r = await post({ start: 'huomenna' });
+  assert.equal(r.status, 400);
+  assert.equal(started.length, 0);
+
+  r = await post({ channels: ['instagram', 'tuntematon', 'uutiskirje'], start: '2030-03-10T09:00', end: '', emailSendAt: '2030-03-11T08:30' });
+  assert.equal(r.status, 202);
+  assert.deepEqual(started[0].channels, ['instagram', 'uutiskirje']);
+  assert.deepEqual(started[0].schedule, { start: '2030-03-10T07:00:00.000Z', end: null, emailSendAt: '2030-03-11T06:30:00.000Z' });
+
+  // Vanha kutsu ilman valintoja: kaikki kanavat ja oletusaikataulu.
+  r = await post({});
+  assert.equal(r.status, 202);
+  assert.deepEqual(started[1].channels, ['facebook', 'instagram', 'uutiskirje']);
+  assert.ok(started[1].schedule.start < started[1].schedule.end);
+});

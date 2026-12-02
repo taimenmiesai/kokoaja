@@ -8,6 +8,11 @@ Kampanjakokoaja: syötä sivuston osoite, ja napin painalluksella syntyy kampanj
 
 Mitään ei julkaista Metaan eikä Custobariin. Kaikki materiaali jää vain tarkasteltavaksi ja ladattavaksi. Olemassa olevia repoja (sivutarkastaja, metamainonta, sahkoposti) ei muuteta, vaan niiden säännöt on otettu tähän pohjaksi.
 
+## Valinnat
+
+- **Kanavat**: Facebook, Instagram ja uutiskirje (Custobar) raksiruuduilla, vähintään yksi. Vain valittujen kanavien materiaali tehdään: ilman Facebookia ja Instagramia Zuckerberg ohitetaan, ilman uutiskirjettä Stefu ohitetaan. Instagram tarkoittaa julkaisua ja storya.
+- **Aikataulu**: alku, valinnainen loppu ja uutiskirjeen lähetysaika, päivä ja kellonaika Suomen aikaa. Oletus on seuraava arkipäivä klo 9.00 ja kesto kaksi viikkoa. Ajat menevät kampanjarunkoon, Metan esikatseluun (start_time, end_time) ja kirjeen tietoihin. Mitään ei ajasteta eikä lähetetä.
+
 ## Miten kampanja syntyy
 
 1. Sivuston profiili: teksti, kuvat, logo, värit ja fontit luetaan selaimella. Mainokset ja kirje käyttävät sivuston omaa ilmettä ja omia kuvia (ei tekoälykuvia).
