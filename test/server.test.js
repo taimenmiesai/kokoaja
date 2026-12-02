@@ -14,6 +14,8 @@ async function start(t, opts = {}) {
   await store.init();
   const started = [];
   const pipeline = {
+    mode: opts.mode,
+    nextTask: opts.mode === 'queue' ? async () => null : undefined,
     start: async (input) => {
       started.push(input);
       const c = { id: 'kampanja01', url: input.url, theme: input.theme, goal: input.goal, status: 'running', createdAt: new Date().toISOString(), steps: {} };
@@ -90,4 +92,24 @@ test('Claude-ajon rajapinta: seuraava tehtävä ja vastaus', async (t) => {
   assert.equal(r.status, 422);
   assert.deepEqual((await r.json()).issues, ['a: puuttuu']);
   assert.equal(answers.length, 2);
+});
+
+test('jonotilassa uusi kampanja käynnistää Claude-ajon', async (t) => {
+  const fired = [];
+  const polls = [];
+  const routine = { fire: async (text) => { fired.push(text); }, pollStarted: () => polls.push('alku'), pollEnded: () => polls.push('loppu') };
+  const { req } = await start(t, { mode: 'queue', routine });
+  const r = await req('/api/campaigns', { method: 'POST', body: JSON.stringify({ url: 'https://puu.example' }) });
+  assert.equal(r.status, 202);
+  assert.equal(fired.length, 1);
+  assert.match(fired[0], /kampanja01/);
+  await req('/api/tasks/next');
+  assert.deepEqual(polls, ['alku', 'loppu']);
+});
+
+test('API-tilassa Claude-ajoa ei käynnistetä', async (t) => {
+  const fired = [];
+  const { req } = await start(t, { routine: { fire: async (x) => fired.push(x) } });
+  await req('/api/campaigns', { method: 'POST', body: JSON.stringify({ url: 'https://puu.example' }) });
+  assert.equal(fired.length, 0);
 });

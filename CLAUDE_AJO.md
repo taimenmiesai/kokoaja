@@ -1,8 +1,20 @@
 # Claude-ajo (kokoaja ilman API-avainta)
 
-Kun palvelimella ei ole `ANTHROPIC_API_KEY`-muuttujaa, kokoaja jättää kampanjan tekstitehtävät jonoon. Ajastettu Claude Code -tehtävä hakee ne, kirjoittaa vastaukset Claude-tilauksella ja palauttaa ne. Sivu tekee sen jälkeen kuvat, uutiskirjeen ja tarkistukset itse.
+Kun palvelimella ei ole `ANTHROPIC_API_KEY`-muuttujaa, kokoaja jättää kampanjan tekstitehtävät jonoon. Claude Code -tehtävä "Kokoajan Claude-ajo" hakee ne, kirjoittaa vastaukset Claude-tilauksella ja palauttaa ne. Sivu tekee sen jälkeen kuvat, uutiskirjeen ja tarkistukset itse.
 
 Yhdessä kampanjassa on kolme tehtävää peräkkäin: `strategia`, `zuckerberg` ja `stefu`. Seuraava tehtävä ilmestyy vasta, kun edellinen on käsitelty ja kuvat tehty, yleensä alle kahdessa minuutissa.
+
+## Käynnistys uudesta kampanjasta
+
+Tehtävällä ei ole aikataulua. Kokoaja käynnistää sen API-käynnistimellä aina, kun sivulla luodaan kampanja, ellei ajo ole jo käynnissä (ajo on hakenut tehtäviä viimeisen 3 minuutin aikana tai se käynnistettiin alle 5 minuuttia sitten). Käynnissä oleva ajo hakee myös uudet kampanjat, koska se jatkaa, kunnes jono on tyhjä.
+
+Käyttöönotto:
+
+1. Avaa tehtävä osoitteessa claude.ai/code/routines. Poista aikataulu, lisää käynnistimeksi API ja paina Generate token. Avain näkyy vain kerran.
+2. Lisää avain Renderin palveluun ympäristömuuttujaksi `ROUTINE_TOKEN`. `ROUTINE_ID` tarvitaan vain, jos tehtävä vaihtuu (oletus `trig_015hv9pMnixWXgoUqYoZ1UcW`).
+3. Pidä tehtävä käytössä. Pois päältä olevaa tehtävää ei voi käynnistää API:lla.
+
+Jos käynnistys epäonnistuu, kampanja syntyy silti, virhe näkyy Renderin lokissa ja ajon voi käynnistää käsin (Run now). Rajat: 30 käynnistystä tunnissa tehtävää kohden.
 
 ## Rajapinta
 
@@ -19,8 +31,8 @@ Ajo käyttää vain apuskriptiä `scripts/claude-ajo.sh`, joka on sallittu tiedo
 Olet kokoajan Claude-ajo. Kirjoitat kokoajan jonossa olevat kampanjatekstit. Älä tee mitään muuta: älä julkaise mitään, älä muuta repoa äläkä kutsu verkkoa muuten kuin alla olevalla skriptillä.
 
 Aja komennot repon juurihakemistossa täsmälleen tässä muodossa:
-1. Hae tehtävä: scripts/claude-ajo.sh hae 30
-   Ilmainen palvelu voi herätä noin minuutissa; skripti yrittää itse kolmesti.
+1. Hae tehtävä: scripts/claude-ajo.sh hae 120
+   Ilmainen palvelu voi herätä noin minuutissa ja ensimmäinen tehtävä ilmestyä vasta sivun tarkastuksen jälkeen; skripti yrittää itse kolmesti.
    Jos tulos on EI TEHTÄVIÄ, lopeta ja kerro, ettei jonossa ollut tehtäviä.
 2. Lue kokonaan /tmp/claude-ajo/system.txt, /tmp/claude-ajo/prompt.txt ja /tmp/claude-ajo/schema.json.
 3. Toimi system.txt:n roolissa ja sääntöjen mukaan, ja tee prompt.txt:n pyytämä sisältö suomeksi. Kirjoita vastaus JSON-oliona, joka täsmää schema.json-skeemaan (kaikki pakolliset kentät, oikeat tyypit, ei ylimääräisiä kenttiä). Tee se yhtä huolellisesti kuin jos vastaisit suoraan käyttäjälle.

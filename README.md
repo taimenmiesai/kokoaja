@@ -27,6 +27,7 @@ Kampanjat ajetaan yksi kerrallaan, ja jonossa voi olla enintään kolme.
 | `DATABASE_URL` | Renderissä kyllä | Postgres (esim. Neonin ilmainen tietokanta). Ilman tätä tiedot tallennetaan kansioon `DATA_DIR` (oletus `./data`). |
 | `DALTON_URL` | ei | Sivutarkastajan osoite, esim. `https://sivutarkastaja.onrender.com` |
 | `DALTON_PASSWORD` | ei | Sivutarkastajan salasana |
+| `ROUTINE_TOKEN` | ei | Claude-ajon API-käynnistimen avain. Jonotilassa uusi kampanja käynnistää ajon, ks. [CLAUDE_AJO.md](CLAUDE_AJO.md). |
 | `CLAUDE_MODEL` | ei | Oletus `claude-opus-5-5` |
 
 ## Kaksi tapaa kirjoittaa tekstit
