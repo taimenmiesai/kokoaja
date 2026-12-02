@@ -111,10 +111,13 @@ function fakeClaude(origin) {
       compliance: [{ area: 'Laki', check: 'Peruutuslinkki', ok: true, note: 'Pohjassa' }],
     },
   };
+  const prompts = [];
   return {
     calls,
-    generate: async ({ system, schema }) => {
+    prompts,
+    generate: async ({ system, schema, prompt }) => {
       calls.push(system.slice(0, 20));
+      prompts.push(prompt);
       const key = system.startsWith('Olet Zuckerberg') ? 'meta' : system.startsWith('Olet Stefu') ? 'email' : 'strategy';
       return schema.parse(JSON.parse(JSON.stringify(out[key])));
     },

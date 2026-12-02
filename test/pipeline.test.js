@@ -150,3 +150,58 @@ test('jonotila: Claude-ajo hakee tehtävät rajapinnasta ja kampanja valmistuu',
   assert.ok(await store.getAsset(c.id, 'mainos-1-story.png'));
   assert.ok(await store.getAsset(c.id, 'uutiskirje.html'));
 });
+
+test('kanavavalinta ja aikataulu: vain valitut kanavat tehdään', { timeout: 120_000 }, async (t) => {
+  const { server, url } = await serveSite();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kokoaja-'));
+  t.after(async () => {
+    server.close();
+    await closeBrowser();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const store = new FileStore(dir);
+  await store.init();
+  const rendered = [];
+  const fakeRender = async (ad, format) => {
+    rendered.push(format);
+    return Buffer.from('png');
+  };
+  const fakeEmail = async () => ({ desktop: Buffer.from('a'), mobile: Buffer.from('b') });
+  const claude = fakeClaude(url.slice(0, -1));
+  const pipeline = createPipeline({ store, claude, dalton: null, collectProfile, renderCreative: fakeRender, renderEmail: fakeEmail, allowPrivate: true });
+  const schedule = { start: '2030-03-02T07:00:00.000Z', end: '2030-03-16T07:00:00.000Z', emailSendAt: null };
+  const c = await (await pipeline.start({ url, goal: 'liikenne', channels: ['facebook'], schedule })).done;
+
+  assert.equal(c.status, 'done', c.error);
+  assert.deepEqual(c.channels, ['facebook']);
+  assert.equal(c.steps.stefu.status, 'skipped');
+  assert.equal(c.email, undefined);
+  assert.equal(claude.calls.length, 2, 'Stefua ei kutsuta');
+  assert.match(claude.prompts[0], /Kanavat: Facebook\n/);
+  assert.match(claude.prompts[0], /Kampanja alkaa: \S+ 2\.3\.2030 klo 9\.00/);
+  assert.match(claude.prompts[1], /Ei valittuna: Instagram/);
+
+  // Vain Facebook-kuvat ja -linkit
+  assert.deepEqual([...new Set(rendered)], ['facebook']);
+  for (const ad of c.meta.ads) {
+    assert.deepEqual(Object.keys(ad.assets), ['facebook']);
+    assert.deepEqual(Object.keys(ad.links), ['facebook']);
+  }
+  const preview = c.meta.apiPreview;
+  assert.deepEqual(preview.adsets[0].publisher_platforms, ['facebook']);
+  assert.equal(preview.adsets[0].start_time, schedule.start);
+  assert.equal(preview.adsets[0].end_time, schedule.end);
+  assert.ok(preview.ads.every((a) => !a.name.endsWith('story') && !a.creative.asset_customization_rules));
+  assert.ok(c.checks.meta[0].items.every((i) => !/IG|Hashtag/.test(i.check)));
+  assert.ok(c.checks.schedule.some((i) => i.check === 'Alku on tulevaisuudessa' && i.status === 'ok'));
+
+  // Pelkkä uutiskirje: Zuckerberg ohitetaan, kirje saa lähetysajan.
+  rendered.length = 0;
+  const c2 = await (await pipeline.start({ url, goal: 'liikenne', channels: ['uutiskirje'], schedule: { ...schedule, emailSendAt: '2030-03-03T08:00:00.000Z' } })).done;
+  assert.equal(c2.status, 'done', c2.error);
+  assert.equal(c2.steps.zuckerberg.status, 'skipped');
+  assert.equal(c2.meta, undefined);
+  assert.equal(rendered.length, 0);
+  assert.equal(c2.email.sendAt, '2030-03-03T08:00:00.000Z');
+  assert.match(claude.prompts.at(-1), /Lähetysaika on päätetty: \S+ 3\.3\.2030 klo 10\.00/);
+});
