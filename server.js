@@ -8,13 +8,14 @@ const { createDalton } = require('./lib/dalton');
 const { createClaude } = require('./lib/claude');
 const { createQueueClaude } = require('./lib/queue');
 const { createPipeline } = require('./lib/pipeline');
+const { createRoutine } = require('./lib/routine');
 const { GOALS } = require('./lib/agents');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ALLOW_PRIVATE = process.env.ALLOW_PRIVATE_URLS === '1';
 const MAX_QUEUE = 3;
 
-function createApp({ store, pipeline, allowPrivate = ALLOW_PRIVATE, info = {} }) {
+function createApp({ store, pipeline, routine = null, allowPrivate = ALLOW_PRIVATE, info = {} }) {
   const app = express();
   let queued = 0;
 
@@ -59,6 +60,8 @@ function createApp({ store, pipeline, allowPrivate = ALLOW_PRIVATE, info = {} })
     queued++;
     const { campaign, done } = await pipeline.start({ url: url.href, theme, goal });
     done.finally(() => queued--);
+    // Jonotilassa uusi kampanja käynnistää Claude-ajon, ellei ajo ole jo käynnissä.
+    if (routine && pipeline.mode === 'queue') routine.fire(`Uusi kampanja ${campaign.id}: ${url.href}`);
     res.status(202).json({ id: campaign.id });
   });
 
@@ -67,10 +70,15 @@ function createApp({ store, pipeline, allowPrivate = ALLOW_PRIVATE, info = {} })
   app.get('/api/tasks/next', async (req, res) => {
     if (!pipeline.nextTask) return res.json({ task: null });
     const until = Date.now() + Math.min(Math.max(Number(req.query.wait) || 0, 0), 120) * 1000;
-    for (;;) {
-      const task = await pipeline.nextTask();
-      if (task || Date.now() >= until || req.socket.destroyed) return res.json({ task });
-      await new Promise((r) => setTimeout(r, 2000));
+    if (routine) routine.pollStarted();
+    try {
+      for (;;) {
+        const task = await pipeline.nextTask();
+        if (task || Date.now() >= until || req.socket.destroyed) return res.json({ task });
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    } finally {
+      if (routine) routine.pollEnded();
     }
   });
 
@@ -123,10 +131,12 @@ async function main() {
   const { collectProfile } = require('./lib/profile');
   const { renderCreative, renderEmail } = require('./lib/render');
   const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, allowPrivate: ALLOW_PRIVATE });
-  const app = createApp({ store, pipeline, info: { claude, dalton } });
+  const routine = claude.mode === 'queue' ? createRoutine() : null;
+  const app = createApp({ store, pipeline, routine, info: { claude, dalton } });
   app.listen(PORT, () => {
     console.log(`Kokoaja käynnissä portissa ${PORT}. Arkisto: ${store.kind}.`);
     if (claude.mode === 'queue') console.log('ANTHROPIC_API_KEY puuttuu: tekstit kirjoittaa ajastettu Claude-ajo (/api/tasks).');
+    if (claude.mode === 'queue') console.log(routine ? 'Uusi kampanja käynnistää Claude-ajon (ROUTINE_TOKEN).' : 'ROUTINE_TOKEN puuttuu: Claude-ajo pitää käynnistää käsin.');
     if (!dalton) console.warn('DALTON_URL puuttuu: kampanjat tehdään ilman sivutarkastusta.');
   });
 }

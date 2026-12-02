@@ -19,3 +19,6 @@ services:
         sync: false
       - key: DALTON_PASSWORD
         sync: false
+      # Claude-ajon API-käynnistimen avain (ks. CLAUDE_AJO.md).
+      - key: ROUTINE_TOKEN
+        sync: false
