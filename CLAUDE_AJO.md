@@ -2,7 +2,7 @@
 
 Kun palvelimella ei ole `ANTHROPIC_API_KEY`-muuttujaa, kokoaja jättää kampanjan tekstitehtävät jonoon. Claude Code -tehtävä "Kokoajan Claude-ajo" hakee ne, kirjoittaa vastaukset Claude-tilauksella ja palauttaa ne. Sivu tekee sen jälkeen kuvat, uutiskirjeen ja tarkistukset itse.
 
-Yhdessä kampanjassa on kolme tehtävää peräkkäin: `strategia`, `zuckerberg` ja `stefu`. Seuraava tehtävä ilmestyy vasta, kun edellinen on käsitelty ja kuvat tehty, yleensä alle kahdessa minuutissa.
+Yhdessä kampanjassa on enintään neljä tehtävää peräkkäin: `strategia`, `zuckerberg`, `larry` ja `stefu`. Valitsematta jätettyjen kanavien tehtäviä ei tule. Video tehdään ilman tekstitehtävää. Seuraava tehtävä ilmestyy vasta, kun edellinen on käsitelty ja kuvat tehty, yleensä alle kahdessa minuutissa.
 
 ## Käynnistys uudesta kampanjasta
 

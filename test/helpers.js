@@ -111,6 +111,52 @@ function fakeClaude(origin) {
       compliance: [{ area: 'Laki', check: 'Peruutuslinkki', ok: true, note: 'Pohjassa' }],
     },
   };
+  out.google = {
+    campaignName: 'Puuverstas · Tammipöydät',
+    budgetNote: 'Haku ensin, Display tukena. Maksimoi klikkaukset.',
+    search: {
+      adGroups: [
+        {
+          name: 'Tammipöytä',
+          angle: 'Käsityö',
+          keywords: [
+            { text: 'tammipöytä', match: 'PHRASE' },
+            { text: 'käsintehty ruokapöytä', match: 'PHRASE' },
+            { text: 'tammipöytä tampere', match: 'EXACT' },
+          ],
+          headlines: ['Tammipöytä käsin tehtynä', 'Tammipöytä Tampereelta', 'Tammipöytä tilauksesta', 'Suomalaista tammea', 'Toimitus kuudessa viikossa', 'Puuverstas Tampere', 'Katso mallisto', 'Pyydä tarjous', 'Käsintehty ruokapöytä', 'Pinnat luonnonöljyllä'],
+          descriptions: ['Jokainen tammipöytä tehdään tilauksesta Tampereen verstaalla.', 'Suomalaista tammea, pinnat luonnonöljyllä. Katso mallisto.'],
+          path1: 'tammipöydät',
+          path2: 'mallisto',
+          landingUrl: origin + '/mallisto',
+        },
+      ],
+      negativeKeywords: ['käytetty', 'ilmainen'],
+      sitelinks: [
+        { text: 'Mallisto', description1: 'Katso kaikki pöydät', description2: 'Tammi ja koivu', url: origin + '/mallisto' },
+        { text: 'Yhteystiedot', description1: 'Pyydä tarjous', description2: 'Vastaamme pian', url: 'https://evil.example/' },
+      ],
+    },
+    display: {
+      ads: [
+        {
+          angle: 'Käsityö',
+          imageIndex: 0,
+          imageAlt: 'Tammipöytä valoisassa keittiössä',
+          kicker: 'Tilauksesta',
+          headline: 'Tammipöytä käsin tehtynä',
+          sub: 'Tampereen verstaalta.',
+          shortHeadlines: ['Tammipöytä käsin', 'Suomalaista tammea', 'Katso mallisto'],
+          longHeadline: 'Käsintehty tammipöytä Tampereen verstaalta kuudessa viikossa',
+          descriptions: ['Jokainen pöytä tehdään tilauksesta.', 'Pinnat luonnonöljyllä.'],
+          businessName: 'Puuverstas',
+          callToAction: 'Lue lisää',
+          landingUrl: origin + '/mallisto',
+        },
+      ],
+    },
+    compliance: [{ area: 'Google', check: 'Ei harhaanjohtavia väitteitä', ok: true, note: 'Kunnossa' }],
+  };
   const prompts = [];
   return {
     calls,
@@ -118,7 +164,7 @@ function fakeClaude(origin) {
     generate: async ({ system, schema, prompt }) => {
       calls.push(system.slice(0, 20));
       prompts.push(prompt);
-      const key = system.startsWith('Olet Zuckerberg') ? 'meta' : system.startsWith('Olet Stefu') ? 'email' : 'strategy';
+      const key = system.startsWith('Olet Zuckerberg') ? 'meta' : system.startsWith('Olet Stefu') ? 'email' : system.startsWith('Olet Larry') ? 'google' : 'strategy';
       return schema.parse(JSON.parse(JSON.stringify(out[key])));
     },
   };
