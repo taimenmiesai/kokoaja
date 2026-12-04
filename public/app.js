@@ -37,13 +37,15 @@ async function api(path, opts = {}) {
 const fileUrl = (id, name) => `/api/campaigns/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`;
 const fmtTime = (s) =>
   s ? new Date(s).toLocaleString('fi-FI', { timeZone: 'Europe/Helsinki', weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-const ALL_CHANNELS = ['facebook', 'instagram', 'uutiskirje'];
-const channelsOf = (c) => (Array.isArray(c.channels) && c.channels.length ? c.channels : ALL_CHANNELS);
+// Ennen kanavavalintaa tehdyissä kampanjoissa olivat Meta ja uutiskirje.
+const LEGACY_CHANNELS = ['facebook', 'instagram', 'uutiskirje'];
+const channelsOf = (c) => (Array.isArray(c.channels) && c.channels.length ? c.channels : LEGACY_CHANNELS);
 const channelLabel = (k) => ((config && config.channels.find((x) => x.key === k)) || { label: k }).label;
 const scheduleText = (sc) => (sc ? `${fmtTime(sc.start)} – ${sc.end ? fmtTime(sc.end) : 'ei loppua'}` : '');
 const fmtDate = (s) => (s ? new Date(s).toLocaleString('fi-FI', { dateStyle: 'short', timeStyle: 'short' }) : '');
 // Postgresin JSONB ei säilytä avainten järjestystä, joten vaiheet näytetään kiinteässä järjestyksessä.
-const STEP_ORDER = ['profiili', 'dalton', 'strategia', 'zuckerberg', 'stefu'];
+const STEP_ORDER = ['profiili', 'dalton', 'strategia', 'zuckerberg', 'larry', 'stefu', 'video'];
+const FORMAT_LABEL = { facebook: 'Facebook 1200×628', instagram: 'Instagram 1080×1350', instagram_square: 'Instagram 1080×1080', story: 'Story 1080×1920', display: 'Display 1200×628', display_square: 'Display 1200×1200' };
 const STATUS = { done: 'Valmis', running: 'Käynnissä', waiting: 'Odottaa Claudea', pending: 'Odottaa', failed: 'Epäonnistui', skipped: 'Ohitettu', ok: 'OK', warn: 'Tarkista', bad: 'Korjaa' };
 const badge = (s) => h('span', { class: `badge s-${s}` }, s === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, STATUS[s] || s);
 
@@ -85,22 +87,66 @@ async function showHome() {
   const end = h('input', { type: 'datetime-local', id: 'end', name: 'end', value: d.end });
   const send = h('input', { type: 'datetime-local', id: 'send', name: 'send', value: d.emailSendAt });
   const sendWrap = h('div', {}, h('label', { for: 'send' }, 'Uutiskirje lähtee'), send);
-  const newsletterBox = chBoxes.find((b) => b.value === 'uutiskirje');
-  const syncSend = () => (sendWrap.hidden = !(newsletterBox && newsletterBox.checked));
-  if (newsletterBox) newsletterBox.addEventListener('change', syncSend);
-  syncSend();
+  const checked = (key) => chBoxes.some((b) => b.value === key && b.checked);
+  const box = (name, value, on, extra = {}) => h('input', { type: 'checkbox', id: `${name}-${value.replace(':', 'x')}`, name, value, checked: on, ...extra });
+  const checkLabel = (input, text) => h('label', { class: 'check', for: input.id }, input, text);
+
+  // Uutiskirjepohjat
+  const tplBoxes = config.templates.map((t) => box('tpl', t.key, t.key === 'custobar'));
+  const tplSet = h('fieldset', { class: 'checks' }, h('legend', {}, 'Uutiskirjepohja ', h('span', { class: 'hint' }, '(molemmat voi valita)')), tplBoxes.map((b, i) => checkLabel(b, config.templates[i].label)));
+
+  // Kuvakoot kanavittain
+  const sizeBoxes = config.imageSizes.map((sz) => box('size', sz.key, sz.on));
+  const sizeGroups = config.channels
+    .filter((ch) => config.imageSizes.some((sz) => sz.channel === ch.key))
+    .map((ch) => ({
+      key: ch.key,
+      el: h('div', { class: 'size-group' }, h('span', { class: 'size-ch' }, ch.label), config.imageSizes.map((sz, i) => (sz.channel === ch.key ? checkLabel(sizeBoxes[i], sz.label) : null))),
+    }));
+  const sizeSet = h('fieldset', {}, h('legend', {}, 'Kuvakoot'), sizeGroups.map((g) => g.el));
+
+  // Video
+  const videoOn = box('video', 'on', false, { disabled: !config.video });
+  const vSizeBoxes = config.videoSizes.map((v) => box('vsize', v.key, v.key === '9:16'));
+  const perRadios = config.videoPer.map((v) => h('input', { type: 'radio', id: `per-${v.key}`, name: 'per', value: v.key, checked: v.key === 'kampanja' }));
+  const videoOpts = h(
+    'div',
+    { class: 'stack' },
+    h('div', { class: 'checks' }, vSizeBoxes.map((b, i) => checkLabel(b, config.videoSizes[i].label))),
+    h('div', { class: 'checks', role: 'radiogroup', 'aria-label': 'Videoiden määrä' }, perRadios.map((r, i) => checkLabel(r, config.videoPer[i].label))),
+    h('p', { class: 'hint' }, '10 sekuntia, ilman ääntä. Tekstit ja kuvat mainoksista, kuvat sivustolta. Yksi video vie noin puoli minuuttia.')
+  );
+  const videoSet = h(
+    'fieldset',
+    {},
+    h('legend', {}, 'Videomainos'),
+    checkLabel(videoOn, 'Tee videomainos'),
+    !config.video ? h('p', { class: 'hint' }, 'Videoita ei voi tehdä tällä palvelimella (ffmpeg puuttuu).') : null,
+    videoOpts
+  );
+
+  const sync = () => {
+    const news = checked('uutiskirje');
+    sendWrap.hidden = !news;
+    tplSet.hidden = !news;
+    for (const g of sizeGroups) g.el.hidden = !checked(g.key);
+    sizeSet.hidden = sizeGroups.every((g) => g.el.hidden);
+    videoOpts.hidden = !videoOn.checked;
+  };
+  for (const b of [...chBoxes, videoOn]) b.addEventListener('change', sync);
+  sync();
   // Kun alku muuttuu, kirjeen oletuslähetys seuraa sitä, ellei sitä ole muutettu käsin.
   let sendTouched = false;
   send.addEventListener('input', () => (sendTouched = true));
   start.addEventListener('input', () => {
     if (!sendTouched) send.value = start.value;
   });
-  for (const el of [...chBoxes, start, end, send]) el.addEventListener('input', () => (err.hidden = true));
+  for (const el of [...chBoxes, ...tplBoxes, ...sizeBoxes, videoOn, ...vSizeBoxes, start, end, send]) el.addEventListener('input', () => (err.hidden = true));
   const form = h(
     'form',
     { class: 'card stack' },
     h('h1', {}, 'Uusi kampanja'),
-    h('p', { class: 'meta' }, 'Syötä sivuston osoite. Agentit tekevät kampanjarakenteen, Meta-mainokset ja Custobar-uutiskirjeen sivuston omalla ilmeellä. Mitään ei julkaista.'),
+    h('p', { class: 'meta' }, 'Syötä sivuston osoite. Agentit tekevät kampanjarakenteen, Meta- ja Google-mainokset, uutiskirjeen ja halutessasi videon sivuston omalla ilmeellä. Mitään ei julkaista.'),
     h(
       'div',
       { class: 'row' },
@@ -114,6 +160,8 @@ async function showHome() {
       h('legend', {}, 'Kanavat'),
       config.channels.map((ch, i) => h('label', { class: 'check', for: `ch-${ch.key}` }, chBoxes[i], ch.label))
     ),
+    tplSet,
+    sizeSet,
     h(
       'fieldset',
       {},
@@ -126,8 +174,9 @@ async function showHome() {
         sendWrap
       )
     ),
+    videoSet,
     config.claudeMode === 'queue'
-      ? h('p', { class: 'note' }, 'Tekstit kirjoittaa ajastettu Claude-ajo kerran tunnissa. Sivu hakee profiilin ja sivutarkastuksen heti, ja kampanja valmistuu, kun Claude-ajo on käynyt.')
+      ? h('p', { class: 'note' }, 'Tekstit kirjoittaa Claude-ajo, joka käynnistyy uudesta kampanjasta. Sivu hakee profiilin ja sivutarkastuksen heti, ja kampanja valmistuu, kun Claude-ajo on kirjoittanut tekstit.')
       : null,
     !config.dalton ? h('p', { class: 'note' }, 'Sivutarkastajaa ei ole kytketty (DALTON_URL). Kampanjat tehdään ilman sivutarkastusta.') : null,
     err,
@@ -147,7 +196,14 @@ async function showHome() {
     btn.textContent = 'Käynnistetään…';
     try {
       const payload = { url: url.value, theme: theme.value, goal: goal.value, channels, start: start.value, end: end.value };
-      if (channels.includes('uutiskirje')) payload.emailSendAt = send.value;
+      if (channels.includes('uutiskirje')) {
+        payload.emailSendAt = send.value;
+        payload.templates = tplBoxes.filter((b) => b.checked).map((b) => b.value);
+      }
+      payload.sizes = sizeBoxes.filter((b) => b.checked).map((b) => b.value);
+      payload.video = videoOn.checked
+        ? { enabled: true, sizes: vSizeBoxes.filter((b) => b.checked).map((b) => b.value), per: (perRadios.find((r) => r.checked) || {}).value }
+        : { enabled: false };
       const r = await api('/api/campaigns', { method: 'POST', body: JSON.stringify(payload) });
       location.hash = `#/k/${r.id}`;
     } catch (ex) {
@@ -233,9 +289,12 @@ async function showCampaign(id, tab) {
   const tabs = [
     ['yhteenveto', 'Yhteenveto', () => viewSummary(c)],
     (ch.includes('facebook') || ch.includes('instagram')) && ['meta', 'Meta', () => viewMeta(c)],
-    ch.includes('uutiskirje') && ['custobar', 'Custobar', () => viewEmail(c)],
+    (ch.includes('google_haku') || ch.includes('google_display')) && ['google', 'Google', () => viewGoogle(c)],
+    ch.includes('uutiskirje') && ['uutiskirje', 'Uutiskirje', () => viewEmail(c)],
+    c.video && c.video.enabled && ['video', 'Video', () => viewVideo(c)],
     ['tarkistukset', 'Tarkistukset', () => viewChecks(c)],
   ].filter(Boolean);
+  if (tab === 'custobar') tab = 'uutiskirje';
   const active = tabs.find((t) => t[0] === tab) ? tab : 'yhteenveto';
   const panel = h('section', { id: 'panel', role: 'tabpanel' });
   const bar = h(
@@ -352,15 +411,7 @@ function viewMeta(c) {
         h(
           'div',
           { class: 'card ad' },
-          h(
-            'div',
-            { class: 'shots' },
-            ad.assets.facebook
-              ? h('a', { href: fileUrl(c.id, ad.assets.facebook), target: '_blank', class: 'shot-fb' }, h('img', { class: 'shot-fb', src: fileUrl(c.id, ad.assets.facebook), alt: `Facebook-mainos: ${ad.headline}`, loading: 'lazy' }))
-              : null,
-            ad.assets.instagram ? h('a', { href: fileUrl(c.id, ad.assets.instagram), target: '_blank' }, h('img', { src: fileUrl(c.id, ad.assets.instagram), alt: `Instagram-julkaisu: ${ad.headline}`, loading: 'lazy' })) : null,
-            ad.assets.story ? h('a', { href: fileUrl(c.id, ad.assets.story), target: '_blank' }, h('img', { src: fileUrl(c.id, ad.assets.story), alt: `Instagram-story: ${ad.story.headline}`, loading: 'lazy' })) : null
-          ),
+          shots(c, ad.assets, ad.headline),
           h(
             'div',
             {},
@@ -368,14 +419,12 @@ function viewMeta(c) {
             ad.assets.facebook
               ? [copyBlock('Facebook: ensisijainen teksti', ad.facebook.primaryText), copyBlock('Facebook: otsikko', ad.facebook.headline), copyBlock('Facebook: kuvaus', ad.facebook.description)]
               : null,
-            ad.assets.instagram
+            ad.assets.instagram || ad.assets.instagram_square || ad.assets.story
               ? [copyBlock('Instagram: teksti', ad.instagram.caption + '\n\n' + ad.instagram.hashtags.map((t) => '#' + t).join(' ')), copyBlock('Story: CTA-painike', ad.story.ctaHint)]
               : null,
-            ad.links.facebook ? copyBlock('Linkki (Facebook)', ad.links.facebook) : null,
-            ad.links.instagram ? copyBlock('Linkki (Instagram)', ad.links.instagram) : null,
-            ad.links.story ? copyBlock('Linkki (story)', ad.links.story) : null,
+            Object.entries(ad.links).map(([f, u]) => copyBlock(`Linkki (${FORMAT_LABEL[f] || f})`, u)),
             h('p', { class: 'meta' }, 'Kuvan alt-teksti: ', ad.imageAlt),
-            h('div', { class: 'actions' }, Object.keys(ad.assets).map((f) => h('a', { href: fileUrl(c.id, ad.assets[f]) + '?download=1' }, `Lataa ${f}`)))
+            downloads(c, ad.assets)
           )
         )
       )
@@ -385,36 +434,168 @@ function viewMeta(c) {
   ];
 }
 
-function viewEmail(c) {
-  const e = c.email;
-  if (!e) return h('p', { class: 'meta' }, 'Uutiskirjettä ei tehty.');
+/** Mainoskuvat pienoiskuvina. Vaakakuvat omalla rivillään. */
+function shots(c, assets, alt) {
+  return h(
+    'div',
+    { class: 'shots' },
+    Object.entries(assets).map(([f, name]) => {
+      const wide = f === 'facebook' || f === 'display';
+      return h('a', { href: fileUrl(c.id, name), target: '_blank', class: wide ? 'shot-fb' : null }, h('img', { class: wide ? 'shot-fb' : null, src: fileUrl(c.id, name), alt: `${FORMAT_LABEL[f] || f}: ${alt}`, loading: 'lazy' }));
+    })
+  );
+}
+
+function downloads(c, assets) {
+  return h('div', { class: 'actions' }, Object.entries(assets).map(([f, name]) => h('a', { href: fileUrl(c.id, name) + '?download=1' }, `Lataa ${FORMAT_LABEL[f] || f}`)));
+}
+
+const list = (items) => h('ul', { class: 'plain' }, items.map((t) => h('li', {}, t)));
+
+function viewGoogle(c) {
+  const g = c.google;
+  if (!g) return h('p', { class: 'meta' }, (c.steps.larry && c.steps.larry.note) || 'Google-mainontaa ei tehty.');
+  const out = [
+    h('div', { class: 'card stack' }, h('h2', { style: 'margin-top:0' }, g.campaignName), h('dl', { class: 'kv' }, h('dt', {}, 'Tila'), h('dd', {}, 'PAUSED (ei julkaista)'), h('dt', {}, 'Budjetti'), h('dd', {}, g.budgetNote))),
+  ];
+  if (g.search) {
+    out.push(h('h2', {}, 'Hakusanamainonta'));
+    for (const a of g.search.adGroups) {
+      const domain = (() => {
+        try {
+          return new URL(a.landingUrl).hostname.replace(/^www\./, '');
+        } catch {
+          return '';
+        }
+      })();
+      out.push(
+        h(
+          'section',
+          { class: 'card stack' },
+          h('h3', { style: 'margin:0' }, `${a.name}`),
+          h(
+            'div',
+            { class: 'serp' },
+            h('div', { class: 'serp-url' }, 'Sponsoroitu · ', [domain, a.path1, a.path2].filter(Boolean).join(' › ')),
+            h('div', { class: 'serp-title' }, a.headlines.slice(0, 3).join(' | ')),
+            h('div', { class: 'serp-desc' }, a.descriptions.slice(0, 2).join(' '))
+          ),
+          h('p', { class: 'meta' }, 'Esimerkki yhdestä yhdistelmästä. Google yhdistelee otsikoita ja kuvauksia itse.'),
+          h('div', { class: 'grid' }, h('div', {}, h('b', {}, 'Hakusanat'), list(a.keywords.map((k) => (k.match === 'EXACT' ? `[${k.text}]` : `"${k.text}"`)))), h('div', {}, h('b', {}, `Otsikot (${a.headlines.length})`), list(a.headlines.map((t) => `${t} (${[...t].length})`)))),
+          h('div', {}, h('b', {}, 'Kuvaukset'), list(a.descriptions.map((t) => `${t} (${[...t].length})`))),
+          copyBlock('Otsikot (yksi per rivi)', a.headlines.join('\n')),
+          copyBlock('Kuvaukset (yksi per rivi)', a.descriptions.join('\n')),
+          copyBlock('Hakusanat (yksi per rivi)', a.keywords.map((k) => (k.match === 'EXACT' ? `[${k.text}]` : `"${k.text}"`)).join('\n')),
+          copyBlock('Lopullinen URL', a.finalUrl)
+        )
+      );
+    }
+    out.push(
+      h(
+        'div',
+        { class: 'grid', style: 'margin-top:16px' },
+        h('div', { class: 'card' }, h('h3', {}, 'Poissulkevat hakusanat'), g.search.negativeKeywords.length ? list(g.search.negativeKeywords) : h('p', { class: 'meta' }, 'Ei ehdotuksia.')),
+        h('div', { class: 'card' }, h('h3', {}, 'Sivustolinkit'), list(g.search.sitelinks.map((l) => `${l.text}: ${l.description1} ${l.description2}`)))
+      )
+    );
+  }
+  if (g.display) {
+    out.push(h('h2', {}, 'Display'));
+    for (const a of g.display.ads) {
+      out.push(
+        h(
+          'section',
+          { class: 'card ad' },
+          shots(c, a.assets, a.headline),
+          h(
+            'div',
+            {},
+            h('p', { class: 'meta' }, `${a.id} · ${a.angle} · ${a.businessName}`),
+            copyBlock('Lyhyet otsikot', a.shortHeadlines.join('\n')),
+            copyBlock('Pitkä otsikko', a.longHeadline),
+            copyBlock('Kuvaukset', a.descriptions.join('\n')),
+            copyBlock('Toimintakehotus', a.callToAction),
+            copyBlock('Lopullinen URL', a.finalUrl),
+            h('p', { class: 'meta' }, 'Kuvan alt-teksti: ', a.imageAlt),
+            downloads(c, a.assets)
+          )
+        )
+      );
+    }
+  }
+  out.push(h('h2', {}, 'Google Ads API'), h('details', { class: 'card' }, h('summary', {}, 'Mitä API:in lähetettäisiin (ei lähetetä)'), h('pre', { class: 'json' }, JSON.stringify(g.apiPreview, null, 2))));
+  return out;
+}
+
+function viewVideo(c) {
+  const v = c.videos;
+  if (!v) return h('p', { class: 'meta' }, (c.steps.video && c.steps.video.note) || 'Videota ei tehty.');
+  if (v.pruned) return h('p', { class: 'meta' }, 'Videot on poistettu tilan säästämiseksi. Vain 10 uusimman kampanjan videot säilytetään.');
+  return v.items.map((item) =>
+    h(
+      'section',
+      { class: 'card stack', style: 'margin-bottom:16px' },
+      h('h2', { style: 'margin-top:0' }, `${item.id}: ${item.headline}`),
+      h('p', { class: 'meta' }, `${item.angle} · ${item.sub} · CTA: ${item.cta} · 10 s, ei ääntä`),
+      h(
+        'div',
+        { class: 'videos' },
+        Object.entries(item.files).map(([size, name]) =>
+          h('figure', { style: 'margin:0' }, h('video', { src: fileUrl(c.id, name), controls: true, muted: true, playsinline: true, preload: 'metadata' }), h('figcaption', { class: 'meta' }, size, ' · ', h('a', { href: fileUrl(c.id, name) + '?download=1' }, 'Lataa MP4')))
+        )
+      )
+    )
+  );
+}
+
+function emailTemplateSection(c, title, assets, note) {
   const htmlBtn = h('button', { class: 'primary', type: 'button' }, 'Kopioi HTML-koodi');
   htmlBtn.addEventListener('click', async () => {
-    const text = await (await fetch(fileUrl(c.id, e.assets.html))).text();
+    const text = await (await fetch(fileUrl(c.id, assets.html))).text();
     copyText(text, htmlBtn);
   });
   return [
+    h('h2', {}, title),
     h(
       'div',
       { class: 'card stack' },
-      e.sendAt ? h('p', {}, h('b', {}, 'Lähetysaika: '), fmtTime(e.sendAt), h('span', { class: 'meta' }, ' (ajasta Custobarissa, kokoaja ei lähetä)')) : null,
-      copyBlock('Aiherivi', e.subject),
-      copyBlock('Esikatseluteksti', e.preheader),
-      h('div', { class: 'actions' }, htmlBtn, h('a', { href: fileUrl(c.id, e.assets.html) + '?download=1' }, 'Lataa HTML'), h('a', { href: fileUrl(c.id, e.assets.text) + '?download=1' }, 'Lataa tekstiversio')),
-      h('p', { class: 'meta' }, 'Liitä HTML Custobariin. Täydennä CUSTOBAR_-paikkamerkit (lähettäjä, tietosuojaseloste) ja lähetä testikirje ennen varsinaista lähetystä.')
+      h('div', { class: 'actions' }, htmlBtn, h('a', { href: fileUrl(c.id, assets.html) + '?download=1' }, 'Lataa HTML'), h('a', { href: fileUrl(c.id, assets.text) + '?download=1' }, 'Lataa tekstiversio')),
+      h('p', { class: 'meta' }, note)
     ),
-    h('h2', {}, 'Esikatselu'),
     h(
       'div',
-      { class: 'email-shots' },
-      h('figure', { style: 'margin:0' }, h('img', { src: fileUrl(c.id, e.assets.desktop), alt: 'Uutiskirje työpöydällä', loading: 'lazy' }), h('figcaption', { class: 'meta' }, 'Työpöytä')),
-      h('figure', { style: 'margin:0' }, h('img', { src: fileUrl(c.id, e.assets.mobile), alt: 'Uutiskirje mobiilissa', loading: 'lazy' }), h('figcaption', { class: 'meta' }, 'Mobiili'))
+      { class: 'email-shots', style: 'margin-top:16px' },
+      h('figure', { style: 'margin:0' }, h('img', { src: fileUrl(c.id, assets.desktop), alt: `${title} työpöydällä`, loading: 'lazy' }), h('figcaption', { class: 'meta' }, 'Työpöytä')),
+      h('figure', { style: 'margin:0' }, h('img', { src: fileUrl(c.id, assets.mobile), alt: `${title} mobiilissa`, loading: 'lazy' }), h('figcaption', { class: 'meta' }, 'Mobiili'))
     ),
+  ];
+}
+
+function viewEmail(c) {
+  const e = c.email;
+  if (!e) return h('p', { class: 'meta' }, (c.steps.stefu && c.steps.stefu.note) || 'Uutiskirjettä ei tehty.');
+  const where = [e.assets ? 'Custobarissa' : null, e.brevo ? 'Brevossa' : null].filter(Boolean).join(' tai ');
+  const out = [
+    h(
+      'div',
+      { class: 'card stack' },
+      e.sendAt ? h('p', {}, h('b', {}, 'Lähetysaika: '), fmtTime(e.sendAt), h('span', { class: 'meta' }, ` (ajasta ${where}, kokoaja ei lähetä)`)) : null,
+      copyBlock('Aiherivi', e.subject),
+      copyBlock('Esikatseluteksti', e.preheader)
+    ),
+  ];
+  if (e.assets) out.push(...emailTemplateSection(c, 'Custobar-pohja', e.assets, 'Liitä HTML Custobariin. Täydennä CUSTOBAR_-paikkamerkit (lähettäjä, tietosuojaseloste) ja lähetä testikirje ennen varsinaista lähetystä.'));
+  if (e.brevo) {
+    out.push(...emailTemplateSection(c, 'Brevo-pohja', e.brevo.assets, 'Liitä HTML Brevon koodieditoriin (Paste your code). Vaihda alatunnisteen [Yrityksen osoite] oikeaksi. Brevo täyttää {{ mirror }}, {{ unsubscribe }} ja {{ contact.FIRSTNAME }} itse. Lähetä testikirje ennen varsinaista lähetystä.'));
+    out.push(h('details', { class: 'card', style: 'margin-top:16px' }, h('summary', {}, 'Mitä Brevon API:in lähetettäisiin (ei lähetetä)'), h('pre', { class: 'json' }, JSON.stringify(e.brevo.apiPreview, null, 2))));
+  }
+  out.push(
     h('h2', {}, 'Segmentit'),
     h('div', { class: 'grid' }, e.segments.map((s) => h('div', { class: 'card' }, h('h3', {}, s.name), h('p', {}, s.rule), h('p', { class: 'meta' }, s.why)))),
     h('h2', {}, 'Ajastus'),
-    h('ul', { class: 'card list' }, e.schedule.map((s) => h('li', {}, h('div', {}, h('b', {}, s.when), h('div', { class: 'meta' }, s.what))))),
-  ];
+    h('ul', { class: 'card list' }, e.schedule.map((s) => h('li', {}, h('div', {}, h('b', {}, s.when), h('div', { class: 'meta' }, s.what)))))
+  );
+  return out;
 }
 
 function checkTable(items) {
@@ -427,12 +608,15 @@ function checkTable(items) {
 
 function viewChecks(c) {
   const k = c.checks || {};
-  const out = [h('p', { class: 'meta' }, 'Koneelliset tarkistukset, agenttien oma tarkistuslista (laki, Metan käytännöt, SEO/GEO, Custobar) ja John Daltonin sivutarkastus.')];
+  const out = [h('p', { class: 'meta' }, 'Koneelliset tarkistukset, agenttien oma tarkistuslista (laki, Metan ja Googlen käytännöt, SEO/GEO, uutiskirje) ja John Daltonin sivutarkastus.')];
   if (k.schedule && k.schedule.length) out.push(h('h2', {}, 'Aikataulu'), checkTable(k.schedule));
   for (const a of k.meta || []) out.push(h('h2', {}, `Meta: ${a.adId}`), checkTable(a.items));
   if (k.metaAi && k.metaAi.length) out.push(h('h2', {}, 'Meta: Zuckerbergin tarkistuslista'), checkTable(k.metaAi));
+  if (k.google && k.google.length) out.push(h('h2', {}, 'Google Ads'), checkTable(k.google));
+  if (k.googleAi && k.googleAi.length) out.push(h('h2', {}, 'Google: Larryn tarkistuslista'), checkTable(k.googleAi));
   if (k.email) out.push(h('h2', {}, 'Custobar-uutiskirje'), checkTable(k.email));
-  if (k.emailAi && k.emailAi.length) out.push(h('h2', {}, 'Custobar: Stefun tarkistuslista'), checkTable(k.emailAi));
+  if (k.emailBrevo) out.push(h('h2', {}, 'Brevo-uutiskirje'), checkTable(k.emailBrevo));
+  if (k.emailAi && k.emailAi.length) out.push(h('h2', {}, 'Uutiskirje: Stefun tarkistuslista'), checkTable(k.emailAi));
   // John Daltonin sivutarkastus samassa näkymässä mainosten ja kirjeen tarkistusten kanssa.
   out.push(h('h2', {}, 'Sivutarkastus (John Dalton)'), viewDalton(c));
   return out;

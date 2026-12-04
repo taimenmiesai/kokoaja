@@ -117,7 +117,7 @@ test('API-tilassa Claude-ajoa ei käynnistetä', async (t) => {
 test('kanavat ja aikataulu tarkistetaan ja välitetään kampanjalle', async (t) => {
   const { req, started } = await start(t);
   const cfg = await (await req('/api/config')).json();
-  assert.deepEqual(cfg.channels.map((c) => c.key), ['facebook', 'instagram', 'uutiskirje']);
+  assert.deepEqual(cfg.channels.map((c) => c.key), ['facebook', 'instagram', 'google_haku', 'google_display', 'uutiskirje']);
   assert.match(cfg.scheduleDefaults.start, /^\d{4}-\d{2}-\d{2}T09:00$/);
 
   const post = (body) => req('/api/campaigns', { method: 'POST', body: JSON.stringify({ url: 'puu.example', ...body }) });

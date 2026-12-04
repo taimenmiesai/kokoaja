@@ -3,14 +3,19 @@
 Kampanjakokoaja: syötä sivuston osoite, ja napin painalluksella syntyy kampanjarakenne ja kaikki materiaali tarkasteltavaksi.
 
 - **John Dalton** tarkastaa sivuston (sivutarkastajan rajapinnan kautta, jos se on kytketty).
-- **Zuckerberg** tekee Meta-kampanjan rakenteen, mainostekstit ja mainoskuvat (Facebook 1200×628, Instagram 1080×1350, story 1080×1920).
-- **Stefu** tekee Custobar-uutiskirjeen HTML- ja tekstiversiona sekä esikatselukuvat.
+- **Zuckerberg** tekee Meta-kampanjan rakenteen, mainostekstit ja mainoskuvat valituissa koissa.
+- **Larry** tekee Google Ads -hakusanamainonnan (mainosryhmät, hakusanat, otsikot, kuvaukset, sivustolinkit) ja Display-mainokset kuvineen.
+- **Stefu** tekee uutiskirjeen Custobar- ja/tai Brevo-pohjalle HTML- ja tekstiversiona sekä esikatselukuvat.
+- **Videomainos** (valinnainen): 10 sekunnin MP4 ilman ääntä sivuston omista kuvista ja mainosteksteistä.
 
-Mitään ei julkaista Metaan eikä Custobariin. Kaikki materiaali jää vain tarkasteltavaksi ja ladattavaksi. Olemassa olevia repoja (sivutarkastaja, metamainonta, sahkoposti) ei muuteta, vaan niiden säännöt on otettu tähän pohjaksi.
+Mitään ei julkaista Metaan, Googleen, Custobariin eikä Brevoon. Kaikki materiaali jää vain tarkasteltavaksi ja ladattavaksi. Olemassa olevia repoja (sivutarkastaja, metamainonta, sahkoposti) ei muuteta, vaan niiden säännöt on otettu tähän pohjaksi.
 
 ## Valinnat
 
-- **Kanavat**: Facebook, Instagram ja uutiskirje (Custobar) raksiruuduilla, vähintään yksi. Vain valittujen kanavien materiaali tehdään: ilman Facebookia ja Instagramia Zuckerberg ohitetaan, ilman uutiskirjettä Stefu ohitetaan. Instagram tarkoittaa julkaisua ja storya.
+- **Kanavat**: Facebook, Instagram, Google-hakumainonta, Google Display ja uutiskirje raksiruuduilla, vähintään yksi. Vain valittujen kanavien materiaali tehdään: ilman Facebookia ja Instagramia Zuckerberg ohitetaan, ilman Googlea Larry ohitetaan ja ilman uutiskirjettä Stefu ohitetaan.
+- **Uutiskirjepohja**: Custobar, Brevo tai molemmat. Brevo-pohja perustuu käyttäjän Brevo-kirjepohjaan ja käyttää Brevon merkintöjä (`{{ mirror }}`, `{{ unsubscribe }}`, `{{ contact.FIRSTNAME }}`).
+- **Kuvakoot**: Facebook-syöte 1200×628, Instagram neliö 1080×1080, pysty 1080×1350, story 1080×1920, Display vaaka 1200×628 ja neliö 1200×1200. Jokaiselle kuvia käyttävälle kanavalle vähintään yksi.
+- **Videomainos**: koot 9:16, 4:5, 1:1 ja 16:9, yksi video kampanjalle tai jokaiselle viestikulmalle. Vaatii palvelimelle ffmpegin (Docker-kuvassa mukana). Videon epäonnistuminen ei kaada kampanjaa. Tilan säästämiseksi vain 10 uusimman kampanjan videot säilytetään.
 - **Aikataulu**: alku, valinnainen loppu ja uutiskirjeen lähetysaika, päivä ja kellonaika Suomen aikaa. Oletus on seuraava arkipäivä klo 9.00 ja kesto kaksi viikkoa. Ajat menevät kampanjarunkoon, Metan esikatseluun (start_time, end_time) ja kirjeen tietoihin. Mitään ei ajasteta eikä lähetetä.
 
 ## Miten kampanja syntyy
@@ -19,8 +24,10 @@ Mitään ei julkaista Metaan eikä Custobariin. Kaikki materiaali jää vain tar
 2. Dalton tarkastaa sivun samaan aikaan. Jos Dalton ei vastaa, kampanja jatkuu ilman tarkastusta.
 3. Strategia: pääviesti, kulmat, hakusanat, laskeutumissivut, aikataulu ja mittarit.
 4. Zuckerberg: kampanja, mainosryhmät ja enintään kolme mainosta kolmessa koossa. Mukana API-esikatselu (tila PAUSED), jota ei lähetetä minnekään.
-5. Stefu: uutiskirje Custobarin moduulirakenteella (`--weblink--`, `--unsubscribe_link--`, `CUSTOBAR_`-paikkamerkit).
-6. Koneelliset tarkistukset: pituudet, hakusanat, UTM-seuranta, kohdesivut, alt-tekstit, linkit ja kirjeen koko.
+5. Larry: hakusanamainonta ja Display, API-esikatselu (tila PAUSED).
+6. Stefu: uutiskirje Custobarin moduulirakenteella (`--weblink--`, `--unsubscribe_link--`, `CUSTOBAR_`-paikkamerkit) ja/tai Brevo-pohjalla.
+7. Video valituissa koissa.
+8. Koneelliset tarkistukset: pituudet, Googlen merkkirajat, hakusanat, UTM-seuranta, kohdesivut, alt-tekstit, linkit ja kirjeen koko.
 
 Kampanjat ajetaan yksi kerrallaan, ja jonossa voi olla enintään kolme.
 

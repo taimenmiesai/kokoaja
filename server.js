@@ -10,7 +10,7 @@ const { createQueueClaude } = require('./lib/queue');
 const { createPipeline } = require('./lib/pipeline');
 const { createRoutine } = require('./lib/routine');
 const { GOALS } = require('./lib/agents');
-const { CHANNELS, parseOptions, OptionsError, defaultSchedule, isoToHelsinki } = require('./lib/options');
+const { CHANNELS, TEMPLATES, IMAGE_SIZES, VIDEO_SIZES, VIDEO_PER, parseOptions, OptionsError, defaultSchedule, isoToHelsinki } = require('./lib/options');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ALLOW_PRIVATE = process.env.ALLOW_PRIVATE_URLS === '1';
@@ -36,6 +36,11 @@ function createApp({ store, pipeline, routine = null, allowPrivate = ALLOW_PRIVA
     res.json({
       goals: Object.entries(GOALS).map(([key, g]) => ({ key, label: g.label })),
       channels: Object.entries(CHANNELS).map(([key, label]) => ({ key, label })),
+      templates: Object.entries(TEMPLATES).map(([key, label]) => ({ key, label })),
+      imageSizes: Object.entries(IMAGE_SIZES).map(([key, s]) => ({ key, label: s.label, channel: s.channel, on: s.on })),
+      videoSizes: Object.entries(VIDEO_SIZES).map(([key, s]) => ({ key, label: s.label })),
+      videoPer: Object.entries(VIDEO_PER).map(([key, label]) => ({ key, label })),
+      video: Boolean(info.video),
       // Lomakkeen oletusajat Suomen aikaa (datetime-local-muoto).
       scheduleDefaults: { start: isoToHelsinki(def.start), end: isoToHelsinki(def.end), emailSendAt: isoToHelsinki(def.emailSendAt) },
       dalton: Boolean(info.dalton),
@@ -142,13 +147,16 @@ async function main() {
   const dalton = createDalton({ baseUrl: process.env.DALTON_URL, password: process.env.DALTON_PASSWORD });
   const { collectProfile } = require('./lib/profile');
   const { renderCreative, renderEmail } = require('./lib/render');
-  const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, allowPrivate: ALLOW_PRIVATE });
+  const { renderVideo, hasFfmpeg } = require('./lib/video');
+  const video = hasFfmpeg();
+  const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, renderVideo: video ? renderVideo : null, allowPrivate: ALLOW_PRIVATE });
   const routine = claude.mode === 'queue' ? createRoutine() : null;
-  const app = createApp({ store, pipeline, routine, info: { claude, dalton } });
+  const app = createApp({ store, pipeline, routine, info: { claude, dalton, video } });
   app.listen(PORT, () => {
     console.log(`Kokoaja käynnissä portissa ${PORT}. Arkisto: ${store.kind}.`);
     if (claude.mode === 'queue') console.log('ANTHROPIC_API_KEY puuttuu: tekstit kirjoittaa ajastettu Claude-ajo (/api/tasks).');
     if (claude.mode === 'queue') console.log(routine ? 'Uusi kampanja käynnistää Claude-ajon (ROUTINE_TOKEN).' : 'ROUTINE_TOKEN puuttuu: Claude-ajo pitää käynnistää käsin.');
+    if (!video) console.warn('ffmpeg puuttuu: videomainoksia ei tehdä.');
     if (!dalton) console.warn('DALTON_URL puuttuu: kampanjat tehdään ilman sivutarkastusta.');
   });
 }

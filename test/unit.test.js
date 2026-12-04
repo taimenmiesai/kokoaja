@@ -170,3 +170,67 @@ test('aikataulu: Suomen aika, oletukset ja tarkistukset', () => {
   assert.deepEqual(checks.map((c) => c.status), ['warn', 'warn', 'warn']);
   assert.equal(o.channelsOf({}).length, 3, 'vanhoissa kampanjoissa kaikki kanavat');
 });
+
+test('Brevo-kirje: Brevon merkinnät, ei skriptejä ja tarkistukset läpi', async () => {
+  const { buildBrevoEmail, buildBrevoText, brevoApiPreview } = require('../lib/brevo');
+  const origin = 'https://puu.fi';
+  const e = await fakeClaude(origin).generate({ system: 'Olet Stefu', schema: require('../lib/agents').emailSchema });
+  const email = {
+    ...e,
+    heroUrl: 'https://puu.fi/k.jpg',
+    heroLink: origin + '/mallisto?utm_campaign=c',
+    ctaLink: origin + '/mallisto?utm_campaign=c',
+    picks: e.picks.map((n) => ({ ...n, imageUrl: 'https://puu.fi/k.jpg', link: n.url + '?utm_campaign=c' })),
+    paragraphs: ['Teksti <script>alert(1)</script>'],
+  };
+  const settings = { brandName: 'Puu', homeUrl: origin + '/?utm_campaign=c', domain: 'puu.fi', nav: [{ text: 'Mallisto', href: origin + '/mallisto' }], brand: brandFromStyles({ themeColor: '#2E7D5B' }) };
+  const html = buildBrevoEmail(email, settings);
+  assert.doesNotMatch(html, /<script>/);
+  for (const tag of ['{{ mirror }}', '{{ unsubscribe }}', '{{ update_profile }}', 'contact.FIRSTNAME']) assert.ok(html.includes(tag), tag);
+  assert.doesNotMatch(html, /--unsubscribe_link--|CUSTOBAR_/);
+  const bad = checkEmail(email, html, { origin, platform: 'brevo' }).filter((c) => c.status === 'bad');
+  assert.deepEqual(bad, []);
+  assert.match(buildBrevoText(email, settings), /\{\{ unsubscribe \}\}/);
+  const api = brevoApiPreview(email, { brandName: 'Puu', sendAt: '2030-03-03T08:00:00.000Z', campaignName: 'Puu · tammi' });
+  assert.equal(api.scheduledAt, '2030-03-03T08:00:00.000Z');
+  assert.equal(api.subject, email.subject);
+});
+
+test('Google: merkkirajat, oma kohdesivu ja API-esikatselu', async () => {
+  const { processGoogle, checkGoogle, googleApiPreview } = require('../lib/google');
+  const origin = 'https://puu.fi';
+  const g = await fakeClaude(origin).generate({ system: 'Olet Larry', schema: require('../lib/agents').googleSchema });
+  g.search.adGroups[0].headlines.push('Tämä otsikko on aivan liian pitkä Googlelle');
+  const own = (u) => (String(u).startsWith(origin) ? u : origin + '/');
+  const p = processGoogle(g, { channels: ['google_haku', 'google_display'], ownUrl: own, origin, campaignSlug: 'puu-2030', pickImage: () => 'https://puu.fi/k.jpg', displayFormats: ['display', 'display_square'] });
+  assert.equal(p.search.sitelinks[1].url, origin + '/', 'vieras sivustolinkki korvataan');
+  assert.match(p.search.adGroups[0].finalUrl, /utm_source=google&utm_medium=cpc&utm_campaign=puu-2030/);
+  assert.deepEqual(p.display.ads[0].assets, { display: 'display-1-display.png', display_square: 'display-1-display_square.png' });
+  const r = checkGoogle(p, { origin, focusKeyword: 'tammipöytä' });
+  assert.ok(r.some((i) => i.status === 'bad' && /30 merkkiä/.test(i.check)));
+  assert.ok(r.find((i) => i.area === 'Mittaus').status === 'ok');
+  const api = googleApiPreview(p, { schedule: { start: '2030-03-02T07:00:00.000Z', end: null } });
+  assert.equal(api.length, 2);
+  assert.ok(api.every((x) => x.campaign.status === 'PAUSED'));
+  assert.equal(api[0].campaign.start_date, '2030-03-02');
+  // Pelkkä haku: Display jää pois.
+  const only = processGoogle(g, { channels: ['google_haku'], ownUrl: own, origin, campaignSlug: 's', pickImage: () => '', displayFormats: [] });
+  assert.equal(only.display, undefined);
+});
+
+test('valinnat: kuvakoot, uutiskirjepohjat ja video', () => {
+  const { parseOptions, OptionsError } = require('../lib/options');
+  const now = new Date('2030-03-01T10:00:00Z');
+  let o = parseOptions({ channels: ['facebook', 'google_display', 'uutiskirje'] }, now);
+  assert.deepEqual(o.sizes, ['facebook', 'display', 'display_square']);
+  assert.deepEqual(o.templates, ['custobar']);
+  assert.equal(o.video.enabled, false);
+  o = parseOptions({ channels: ['instagram', 'uutiskirje'], sizes: ['story', 'facebook'], templates: ['brevo', 'custobar'], video: { enabled: true, sizes: ['1:1', '16:9'], per: 'kulma' } }, now);
+  assert.deepEqual(o.sizes, ['story'], 'valitsemattoman kanavan koko jätetään pois');
+  assert.deepEqual(o.templates, ['custobar', 'brevo']);
+  assert.deepEqual(o.video, { enabled: true, sizes: ['1:1', '16:9'], per: 'kulma' });
+  assert.throws(() => parseOptions({ channels: ['instagram'], sizes: [] }, now), OptionsError);
+  assert.throws(() => parseOptions({ channels: ['uutiskirje'], templates: [] }, now), /vähintään yksi pohja/);
+  assert.throws(() => parseOptions({ channels: ['facebook'], video: { enabled: true, sizes: [] } }, now), /videolle/);
+  assert.deepEqual(parseOptions({ channels: ['google_haku'] }, now).sizes, [], 'haku ei tarvitse kuvia');
+});
