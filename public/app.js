@@ -127,6 +127,14 @@ async function showHome() {
   };
   const syncFiles = () => {
     const n = files.files ? files.files.length : 0;
+    if (!drive.connected) {
+      filesInfo.replaceChildren(
+        drive.configured
+          ? h('span', {}, 'Kuvien lataus vaatii Google Drive -yhteyden. ', h('a', { href: '/oauth/google/start' }, 'Yhdistä Google Drive'), '.')
+          : 'Kuvien lataus ei ole käytössä: palvelimelta puuttuu GOOGLE_CLIENT_ID tai GOOGLE_CLIENT_SECRET.'
+      );
+      return;
+    }
     filesInfo.textContent = n ? `${n} kuvaa tallennetaan kansioon ${folderName()}. Ladatut kuvat käytetään mainoksissa ensimmäisinä.` : 'Kuvat tallennetaan Driveen kansioon Kokoaja/‹brändi - kampanja - päivämäärä›. Kansio luodaan, jos sitä ei ole.';
   };
   syncFiles();
