@@ -69,6 +69,8 @@ label.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--ac
 @media (max-width: 760px) { .row, .row3 { grid-template-columns: 1fr; } .top { flex-wrap: wrap; padding: 12px 16px; } main { padding: 20px 16px 60px; } }
 button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 9px 14px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 700; padding: 11px 18px; }
+a.button { display: inline-block; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 9px 14px; text-decoration: none; font-weight: 600; }
+input[type=file] { padding: 8px 0; }
 button:disabled { opacity: .6; cursor: progress; }
 button.link { border: 0; background: none; color: var(--muted); text-decoration: underline; padding: 4px; }
 .error { color: var(--bad); background: var(--bad-bg); border-radius: 8px; padding: 10px 12px; }
@@ -103,6 +105,7 @@ button.link { border: 0; background: none; color: var(--muted); text-decoration:
 .shots { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; align-items: start; }
 .shots img, .shot-fb { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--border); background: var(--code); }
 .shot-fb { grid-column: 1 / -1; }
+.shots img.shot-natural { width: auto; max-width: 100%; }
 .copy { position: relative; white-space: pre-wrap; background: var(--code); border-radius: 8px; padding: 12px 14px; font-size: 15px; margin: 0 0 10px; overflow-wrap: anywhere; }
 .copy-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 14px 0 6px; }
 .copy-h span { font-weight: 700; font-size: 14px; }

@@ -37,7 +37,7 @@ test('kampanja syntyy osoitteesta: profiili, Dalton, strategia, Meta ja uutiskir
   const c = await done;
 
   assert.equal(c.status, 'done', c.error);
-  assert.deepEqual(Object.values(c.steps).map((s) => s.status), ['done', 'done', 'done', 'done', 'skipped', 'done', 'skipped'], 'Larry ja video ohitetaan, kun niitä ei valittu');
+  assert.deepEqual(Object.values(c.steps).map((s) => s.status), ['done', 'done', 'done', 'done', 'skipped', 'done'], 'Larry ohitetaan, kun sitä ei valittu');
   assert.equal(claude.calls.length, 3);
 
   // Sivuprofiili ja ilme
@@ -206,7 +206,7 @@ test('kanavavalinta ja aikataulu: vain valitut kanavat tehdään', { timeout: 12
   assert.match(claude.prompts.at(-1), /Lähetysaika on päätetty: \S+ 3\.3\.2030 klo 10\.00/);
 });
 
-test('kaikki kanavat: Larry, molemmat kirjepohjat, kuvakoot ja video', { timeout: 120_000 }, async (t) => {
+test('kaikki kanavat: Larry, molemmat kirjepohjat ja kuvakoot', { timeout: 120_000 }, async (t) => {
   const { server, url } = await serveSite();
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kokoaja-'));
   t.after(async () => {
@@ -222,23 +222,17 @@ test('kaikki kanavat: Larry, molemmat kirjepohjat, kuvakoot ja video', { timeout
     return Buffer.from('png');
   };
   const fakeEmail = async () => ({ desktop: Buffer.from('a'), mobile: Buffer.from('b') });
-  const videos = [];
-  const fakeVideo = async (spec, size) => {
-    videos.push(size);
-    return Buffer.from('mp4');
-  };
   const origin = url.slice(0, -1);
   const claude = fakeClaude(origin);
-  const pipeline = createPipeline({ store, claude, dalton: null, collectProfile, renderCreative: fakeRender, renderEmail: fakeEmail, renderVideo: fakeVideo, allowPrivate: true });
+  const pipeline = createPipeline({ store, claude, dalton: null, collectProfile, renderCreative: fakeRender, renderEmail: fakeEmail, allowPrivate: true });
   const schedule = { start: '2030-03-02T07:00:00.000Z', end: '2030-03-16T07:00:00.000Z', emailSendAt: '2030-03-03T08:00:00.000Z' };
   const c = await (
     await pipeline.start({
       url,
       goal: 'liikenne',
       channels: ['facebook', 'instagram', 'google_haku', 'google_display', 'uutiskirje'],
-      sizes: ['facebook', 'instagram_square', 'display_square'],
+      sizes: ['facebook', 'facebook_story', 'instagram_square', 'display_square', 'banner_300x250', 'banner_728x90', 'newsletter_hero'],
       templates: ['custobar', 'brevo'],
-      video: { enabled: true, sizes: ['9:16', '1:1'], per: 'kulma' },
       schedule,
     })
   ).done;
@@ -248,8 +242,13 @@ test('kaikki kanavat: Larry, molemmat kirjepohjat, kuvakoot ja video', { timeout
   assert.equal(claude.calls.length, 4);
 
   // Kuvakoot: vain valitut
-  for (const ad of c.meta.ads) assert.deepEqual(Object.keys(ad.assets).sort(), ['facebook', 'instagram_square']);
-  assert.deepEqual(Object.keys(c.google.display.ads[0].assets), ['display_square']);
+  for (const ad of c.meta.ads) assert.deepEqual(Object.keys(ad.assets).sort(), ['facebook', 'facebook_story', 'instagram_square']);
+  assert.match(c.meta.ads[0].links.facebook_story, /utm_source=facebook.*utm_content=mainos-1-story/);
+  assert.deepEqual(Object.keys(c.google.display.ads[0].assets), ['display_square', 'banner_300x250', 'banner_728x90']);
+  assert.ok(await store.getAsset(c.id, 'display-1-banner_728x90.png'));
+  assert.equal(c.email.heroAsset, 'uutiskirje-paakuva.png');
+  assert.ok(await store.getAsset(c.id, 'uutiskirje-paakuva.png'));
+  assert.ok(rendered.includes('newsletter_hero'));
   assert.ok(!rendered.includes('story') && !rendered.includes('display'));
   assert.ok(await store.getAsset(c.id, 'display-1-display_square.png'));
 
@@ -267,18 +266,12 @@ test('kaikki kanavat: Larry, molemmat kirjepohjat, kuvakoot ja video', { timeout
   assert.equal(c.email.brevo.apiPreview.scheduledAt, schedule.emailSendAt);
   assert.deepEqual(c.checks.emailBrevo.filter((i) => i.status === 'bad' && !/https/.test(i.check)), [], 'testisivu on http, muut tarkistukset läpi');
 
-  // Video: kaksi kulmaa × kaksi kokoa
-  assert.equal(c.videos.items.length, 2);
-  assert.deepEqual(videos, ['9:16', '1:1', '9:16', '1:1']);
-  assert.deepEqual(c.videos.items[0].files, { '9:16': 'video-1-9x16.mp4', '1:1': 'video-1-1x1.mp4' });
-
-  // Pelkkä Brevo, video epäonnistuu: kampanja valmistuu silti.
-  const p2 = createPipeline({ store, claude, dalton: null, collectProfile, renderCreative: fakeRender, renderEmail: fakeEmail, renderVideo: async () => { throw new Error('ffmpeg kaatui'); }, allowPrivate: true, log: {} });
-  const c2 = await (await p2.start({ url, goal: 'liikenne', channels: ['uutiskirje'], templates: ['brevo'], video: { enabled: true, sizes: ['9:16'], per: 'kampanja' }, schedule })).done;
+  // Pelkkä Brevo
+  const c2 = await (await pipeline.start({ url, goal: 'liikenne', channels: ['uutiskirje'], templates: ['brevo'], schedule })).done;
   assert.equal(c2.status, 'done', c2.error);
   assert.equal(c2.email.assets, undefined);
   assert.ok(c2.email.brevo);
   assert.equal(c2.checks.email, undefined);
-  assert.equal(c2.steps.video.status, 'failed');
-  assert.equal(c2.videos, undefined);
+  assert.equal(c2.steps.video, undefined, 'videovaihetta ei enää ole');
+  assert.equal(c2.email.heroAsset, undefined, 'pääkuva vain valittaessa');
 });

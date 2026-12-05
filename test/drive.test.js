@@ -1,0 +1,341 @@
+'use strict';
+
+// Google Drive -yhteys, brändiprofiili Drivesta ja kuvien lataus. Google korvataan
+// muistissa toimivalla jäljitelmällä, joten testit eivät käytä verkkoa.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const os = require('node:os');
+const path = require('node:path');
+const fs = require('node:fs/promises');
+const { FileStore } = require('../lib/store');
+const { createDrive, campaignFolderName, brandFromUrl } = require('../lib/gdrive');
+const { collectBrandProfile, colorsFromSheet, siteFromText } = require('../lib/brand');
+const { createPipeline } = require('../lib/pipeline');
+const { createApp } = require('../server');
+const { fakeClaude } = require('./helpers');
+
+const FOLDER = 'application/vnd.google-apps.folder';
+const SHEET = 'application/vnd.google-apps.spreadsheet';
+const DOC = 'application/vnd.google-apps.document';
+
+/** Muistissa toimiva Google (OAuth, Drive v3 ja Sheets v4). */
+function fakeGoogle() {
+  let n = 0;
+  const files = new Map();
+  const add = (f) => {
+    const id = f.id || `f${String(++n).padStart(10, '0')}`;
+    files.set(id, { trashed: false, parents: ['root'], ...f, id });
+    return id;
+  };
+  const calls = [];
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+  function matches(f, query) {
+    const parts = query.split(' and ').map((x) => x.trim());
+    return parts.every((p) => {
+      let m;
+      if ((m = p.match(/^'(.+)' in parents$/))) return f.parents.includes(m[1]);
+      if ((m = p.match(/^name = '(.+)'$/))) return f.name === m[1].replace(/\\'/g, "'");
+      if ((m = p.match(/^name contains '(.+)'$/))) return f.name.toLowerCase().includes(m[1].replace(/\\'/g, "'").toLowerCase());
+      if ((m = p.match(/^mimeType = '(.+)'$/))) return f.mimeType === m[1];
+      if (p === 'trashed = false') return !f.trashed;
+      throw new Error('Tuntematon haku: ' + p);
+    });
+  }
+
+  async function fetch(url, opts = {}) {
+    const u = new URL(url);
+    const method = opts.method || 'GET';
+    calls.push(`${method} ${u.pathname}`);
+    if (u.hostname === 'oauth2.googleapis.com') {
+      const p = new URLSearchParams(String(opts.body));
+      if (p.get('grant_type') === 'authorization_code') {
+        const idt = 'x.' + Buffer.from(JSON.stringify({ email: 'testi@example.com' })).toString('base64url') + '.y';
+        return json({ access_token: 'at1', expires_in: 3600, refresh_token: 'rt1', id_token: idt });
+      }
+      if (p.get('refresh_token') === 'rt1') return json({ access_token: 'at2', expires_in: 3600 });
+      return json({ error: 'invalid_grant' }, 400);
+    }
+    assert.match(String(opts.headers && opts.headers.Authorization), /^Bearer at\d$/);
+    if (u.pathname === '/drive/v3/files' && method === 'GET') {
+      return json({ files: [...files.values()].filter((f) => matches(f, u.searchParams.get('q'))) });
+    }
+    if (u.pathname === '/drive/v3/files' && method === 'POST') {
+      const meta = JSON.parse(opts.body);
+      const id = add(meta);
+      return json({ id, name: meta.name });
+    }
+    if (u.pathname === '/upload/drive/v3/files') {
+      const body = Buffer.from(opts.body).toString('latin1');
+      const meta = JSON.parse(body.match(/\r\n\r\n(\{.*?\})\r\n/)[1]);
+      const type = body.match(/--\w+\r\nContent-Type: (image\/[\w+.-]+)\r\n\r\n/)[1];
+      const id = add({ ...meta, mimeType: type, data: Buffer.from('ladattu') });
+      return json({ id, name: meta.name });
+    }
+    let m;
+    if ((m = u.pathname.match(/^\/drive\/v3\/files\/([^/]+)\/export$/))) return new Response(files.get(m[1]).text);
+    if ((m = u.pathname.match(/^\/drive\/v3\/files\/([^/]+)$/))) {
+      const f = files.get(decodeURIComponent(m[1]));
+      if (!f) return json({ error: { message: 'File not found' } }, 404);
+      if (u.searchParams.get('alt') === 'media') return new Response(f.data || Buffer.from('kuva'), { headers: { 'content-type': f.mimeType } });
+      return json({ id: f.id, name: f.name, mimeType: f.mimeType, parents: f.parents, size: String((f.data || '').length), trashed: f.trashed });
+    }
+    if ((m = u.pathname.match(/^\/v4\/spreadsheets\/([^/]+)\/values:batchGet$/))) {
+      const f = files.get(m[1]);
+      return json({ valueRanges: u.searchParams.getAll('ranges').map((r) => ({ values: f.sheets[r.slice(1, -1)] })) });
+    }
+    if ((m = u.pathname.match(/^\/v4\/spreadsheets\/([^/]+)$/))) {
+      return json({ sheets: Object.keys(files.get(m[1]).sheets).map((title) => ({ properties: { title } })) });
+    }
+    throw new Error('Tuntematon kutsu: ' + method + ' ' + url);
+  }
+  return { fetch, files, add, calls };
+}
+
+/** Brändikansio kuten Driven "Uittokalusto Oy". */
+function brandFolder(g, { site = 'Verkossa puuverstas.fi.' } = {}) {
+  const folder = g.add({ name: 'Puuverstas Oy', mimeType: FOLDER });
+  g.add({ name: 'Puuverstas – vanha', mimeType: FOLDER, parents: ['muualla'] });
+  g.add({
+    name: 'Puuverstas Oy – Brändin rakennuspalikat',
+    mimeType: SHEET,
+    parents: [folder],
+    sheets: {
+      Brändikortti: [
+        ['Osa-alue', 'Kohta', 'Mitä määritellään', 'Apukysymys', 'Esimerkki', 'Brändin määritys (täytä)', 'Lähde', 'Varmuus'],
+        ['1 Ydin', 'Brändin nimi', '', '', '', `Puuverstas. ${site}`, '', 'löydetty'],
+        ['1 Ydin', 'Brändilupaus', '', '', '', 'Käsin tehtyjä tammihuonekaluja vuodesta 1980', '', 'löydetty'],
+      ],
+      Värimaailma: [
+        ['Rooli', 'Värin nimi', 'HEX (täytä)', 'RGB'],
+        ['Pääväri', 'Tammenvihreä', '#2E7D5B', ''],
+        ['Korostusväri (CTA)', 'Vihreä', '#2E7D5B', ''],
+        ['Tekstiväri', 'Teksti', '#222222', ''],
+        ['Taustaväri', 'Tausta', '#FFFFFF', ''],
+      ],
+      Äänensävy: [['Kohta', 'Apukysymys', 'Brändin määritys'], ['Adjektiivi 1', 'Miltä kuulostamme?', 'Lämmin']],
+    },
+  });
+  g.add({ name: 'Puuverstas Oy – Brändiraportti', mimeType: DOC, parents: [folder], text: 'Raportti: kohderyhmänä kodin sisustajat.' });
+  g.add({ name: 'logo.svg', mimeType: 'image/svg+xml', parents: [folder] });
+  g.add({ name: 'tammipoyta.jpg', mimeType: 'image/jpeg', parents: [folder] });
+  const ads = g.add({ name: 'Mainossarjat 2026-12-05', mimeType: FOLDER, parents: [folder] });
+  g.add({ name: 'vanha-mainos.png', mimeType: 'image/png', parents: [ads] });
+  const sub = g.add({ name: 'Kesä', mimeType: FOLDER, parents: [folder] });
+  g.add({ name: 'laituri.jpg', mimeType: 'image/jpeg', parents: [sub] });
+  return folder;
+}
+
+async function connectedDrive(t, g) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kokoaja-drive-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const store = new FileStore(dir);
+  await store.init();
+  const drive = createDrive({ clientId: 'cid', clientSecret: 'salaisuus', redirectUri: 'https://k.test/oauth/google/callback', publicUrl: 'https://k.test', store, fetch: g.fetch });
+  const auth = new URL(drive.authUrl());
+  assert.equal(auth.searchParams.get('access_type'), 'offline');
+  assert.match(auth.searchParams.get('scope'), /auth\/drive( |$)/);
+  await drive.handleCallback({ code: 'koodi', state: auth.searchParams.get('state') });
+  return { drive, store, dir };
+}
+
+test('kansion nimi ja brändi osoitteesta', () => {
+  assert.equal(campaignFolderName('Uittokalusto', 'Kesä', new Date('2026-12-05T10:00:00Z')), 'Uittokalusto - Kesä - 2026-12-05');
+  assert.equal(campaignFolderName('A/B', '', new Date('2026-12-05T23:30:00Z')), 'A B - kampanja - 2026-12-06', 'Suomen aika ja kenoviiva pois');
+  assert.equal(brandFromUrl('https://www.uittokalusto.fi/kesa'), 'Uittokalusto');
+  assert.deepEqual(colorsFromSheet([['Rooli', 'Nimi', 'HEX'], ['Pääväri', 'x', '#083909'], ['Tekstiväri', '', '333']]), { primary: '#083909', text: '#333333' });
+  assert.equal(siteFromText('Verkossa uittokalusto.fi. Lähde https://www.youtube.com/@x', 'Uittokalusto Oy'), 'https://uittokalusto.fi/');
+  assert.equal(siteFromText('vain youtube.com', 'Uittokalusto'), null);
+});
+
+test('Drive-yhteys: kirjautuminen, väärä state ja vanhentunut avain', async (t) => {
+  const g = fakeGoogle();
+  const { drive, store } = await connectedDrive(t, g);
+  assert.deepEqual(await drive.status(), { configured: true, connected: true, email: 'testi@example.com' });
+  assert.equal((await store.getSetting('googleDrive')).refreshToken, 'rt1');
+  await assert.rejects(drive.handleCallback({ code: 'x', state: 'keksitty' }), /vanhentui/);
+
+  await store.setSetting('googleDrive', { refreshToken: 'vanha' });
+  const fresh = createDrive({ clientId: 'cid', clientSecret: 'salaisuus', redirectUri: 'x', publicUrl: 'https://k.test', store, fetch: g.fetch });
+  await assert.rejects(fresh.campaignFolder({ brand: 'A', theme: 'b' }), /vanhentunut/);
+  await fresh.disconnect();
+  assert.equal((await fresh.status()).connected, false);
+  assert.equal(createDrive({}), null, 'ilman tunnuksia Drive ei ole käytössä');
+});
+
+test('kuvien lataus kansioon Kokoaja/<brändi - kampanja - pvm>, kansio luodaan kerran', async (t) => {
+  const g = fakeGoogle();
+  const { drive } = await connectedDrive(t, g);
+  const f1 = await drive.campaignFolder({ brand: 'Puuverstas', theme: 'Kesä' });
+  const f2 = await drive.campaignFolder({ brand: 'Puuverstas', theme: 'Kesä' });
+  assert.equal(f1.id, f2.id, 'sama kansio käytetään uudelleen');
+  assert.match(f1.path, /^Kokoaja\/Puuverstas - Kesä - \d{4}-\d{2}-\d{2}$/);
+  const roots = [...g.files.values()].filter((f) => f.name === 'Kokoaja');
+  assert.equal(roots.length, 1);
+  assert.deepEqual(g.files.get(f1.id).parents, [roots[0].id]);
+
+  const up = await drive.upload(f1.id, 'laituri.jpg', 'image/jpeg', Buffer.from('jpg'));
+  assert.deepEqual(g.files.get(up.id).parents, [f1.id]);
+  await assert.rejects(drive.upload(f1.id, 'x.pdf', 'application/pdf', Buffer.from('x')), /Vain kuvat/);
+  const other = g.add({ name: 'Yksityinen', mimeType: FOLDER });
+  await assert.rejects(drive.upload(other, 'a.jpg', 'image/jpeg', Buffer.from('x')), /Kokoaja-kansion alle/);
+  const imgs = await drive.listImages(f1.id, { depth: 0 });
+  assert.deepEqual(imgs.map((i) => i.name), ['laituri.jpg']);
+
+  const u = new URL(drive.imageUrl(up.id));
+  assert.equal(u.origin, 'https://k.test');
+  assert.ok(drive.verifyImage(up.id, u.searchParams.get('s')));
+  assert.ok(!drive.verifyImage(other, u.searchParams.get('s')), 'allekirjoitus on tiedostokohtainen');
+});
+
+test('brändiprofiili Drivesta: taulukko, raportti, värit, logo ja kuvat', async (t) => {
+  const g = fakeGoogle();
+  brandFolder(g);
+  const { drive } = await connectedDrive(t, g);
+  const p = await collectBrandProfile(drive, 'puuverstas');
+  assert.equal(p.siteName, 'Puuverstas');
+  assert.equal(p.url, 'https://puuverstas.fi/', 'sivusto löytyy brändin tiedoista');
+  assert.equal(p.brand.primary, '#2E7D5B');
+  assert.match(p.text, /## Brändikortti/);
+  assert.match(p.text, /Brändilupaus \| .*tammihuonekaluja/);
+  assert.match(p.text, /kodin sisustajat/);
+  assert.match(p.description, /tammihuonekaluja/);
+  assert.match(p.logo, /^https:\/\/k\.test\/api\/drive\/images\//);
+  assert.deepEqual(p.images.map((i) => i.alt).sort(), ['Kesä / laituri', 'tammipoyta'], 'logo ja vanhat mainokset eivät ole kuvissa');
+  assert.equal(p.source, 'drive');
+
+  const withLanding = await collectBrandProfile(drive, 'Puuverstas Oy', { landingUrl: 'https://kampanja.example/kesa' });
+  assert.equal(withLanding.url, 'https://kampanja.example/kesa');
+  await assert.rejects(collectBrandProfile(drive, 'Eiolemassa'), /ei löytynyt brändikansiota/);
+});
+
+test('brändikampanja ilman sivuston osoitetta vaatii kohdelinkin', async (t) => {
+  const g = fakeGoogle();
+  brandFolder(g, { site: 'Ei verkkosivua.' });
+  const { drive } = await connectedDrive(t, g);
+  await assert.rejects(collectBrandProfile(drive, 'Puuverstas'), /Anna kohdelinkki/);
+});
+
+test('kampanja brändin nimellä: Drive-tiedot, kohdelinkki ja ladatut kuvat', { timeout: 60_000 }, async (t) => {
+  const g = fakeGoogle();
+  brandFolder(g);
+  const { drive, store } = await connectedDrive(t, g);
+  const folder = await drive.campaignFolder({ brand: 'Puuverstas', theme: 'Kesä' });
+  const up = await drive.upload(folder.id, 'oma-kuva.jpg', 'image/jpeg', Buffer.from('jpg'));
+  const landing = 'https://puuverstas.fi/kesa';
+  const claude = fakeClaude('https://puuverstas.fi');
+  const rendered = [];
+  const pipeline = createPipeline({
+    store,
+    claude,
+    dalton: { analyze: async () => assert.fail('Daltonia ei kutsuta brändikampanjassa') },
+    collectProfile: async () => assert.fail('Sivustoa ei lueta brändikampanjassa'),
+    renderCreative: async (ad, format) => {
+      rendered.push([format, ad.imageUrl]);
+      return Buffer.from('png');
+    },
+    renderEmail: async () => ({ desktop: Buffer.from('a'), mobile: Buffer.from('b') }),
+    drive,
+    collectBrandProfile,
+  });
+  const c = await (
+    await pipeline.start({ brand: 'Puuverstas', landingUrl: landing, uploadFolder: { id: folder.id, name: folder.name, path: folder.path }, theme: 'Kesä', goal: 'liikenne', channels: ['facebook', 'uutiskirje'] })
+  ).done;
+  assert.equal(c.status, 'done', c.error);
+  assert.equal(c.url, landing);
+  assert.equal(c.brand, 'Puuverstas');
+  assert.equal(c.title, 'Puuverstas');
+  assert.equal(c.steps.profiili.label, 'Brändiprofiili');
+  assert.equal(c.steps.dalton.status, 'skipped');
+  assert.equal(c.brandFolder.name, 'Puuverstas Oy');
+  assert.match(claude.prompts[0], /brändin tallennetut tiedot/);
+  assert.match(claude.prompts[0], /Brändin rakennuspalikat/);
+  // Ladattu kuva ensin
+  assert.equal(c.profile.images[0].source, 'ladattu');
+  assert.ok(c.profile.images[0].src.includes(encodeURIComponent(up.id)));
+  assert.equal(c.uploadFolder.count, 1);
+  assert.equal(c.checks.uploads[0].status, 'ok');
+  // Kaikki mainokset ja kirjeen painike ohjaavat kohdelinkkiin UTM-tunnisteilla
+  for (const ad of c.meta.ads) {
+    assert.equal(ad.landingUrl, landing);
+    assert.ok(ad.links.facebook.startsWith(landing + '?'), ad.links.facebook);
+    assert.match(ad.links.facebook, /utm_source=facebook/);
+  }
+  assert.ok(c.email.ctaLink.startsWith(landing + '?'));
+  assert.equal(c.strategy.landingPages[0].url, landing);
+  assert.ok(rendered.length > 0);
+});
+
+async function startServer(t, drive) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kokoaja-srv-'));
+  const store = new FileStore(dir);
+  await store.init();
+  const started = [];
+  const pipeline = {
+    start: async (input) => {
+      started.push(input);
+      const c = { id: 'kampanja01', url: input.url, status: 'running', createdAt: new Date().toISOString(), steps: {} };
+      await store.save(c);
+      return { campaign: c, done: Promise.resolve(c) };
+    },
+  };
+  const app = createApp({ store, pipeline, drive, allowPrivate: true });
+  const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  t.after(async () => {
+    server.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const req = (p, init = {}) => fetch(base + p, { redirect: 'manual', ...init, headers: { 'content-type': 'application/json', ...(init.headers || {}) } });
+  return { req, started };
+}
+
+test('rajapinta: Drive-yhteys, kansio, lataus, kuvat ja brändikampanja', async (t) => {
+  const g = fakeGoogle();
+  const { drive } = await connectedDrive(t, g);
+  const { req, started } = await startServer(t, drive);
+
+  assert.deepEqual(await (await req('/api/drive/status')).json(), { configured: true, connected: true, email: 'testi@example.com' });
+  assert.equal((await (await req('/api/config')).json()).drive, true);
+  const start = await req('/oauth/google/start');
+  assert.equal(start.status, 302);
+  assert.match(start.headers.get('location'), /^https:\/\/accounts\.google\.com\//);
+  const bad = await req('/oauth/google/callback?code=x&state=vaara');
+  assert.match(bad.headers.get('location'), /drive=virhe/);
+
+  let r = await req('/api/drive/folders', { method: 'POST', body: JSON.stringify({ target: 'www.puuverstas.fi', theme: 'Joulu' }) });
+  const folder = await r.json();
+  assert.match(folder.name, /^Puuverstas - Joulu - \d{4}-\d{2}-\d{2}$/);
+  r = await req(`/api/drive/folders/${folder.id}/files?name=a.png`, { method: 'POST', headers: { 'content-type': 'image/png' }, body: Buffer.from('png') });
+  assert.equal(r.status, 200);
+  const file = await r.json();
+  r = await req(`/api/drive/folders/${folder.id}/files?name=a.txt`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'x' });
+  assert.equal(r.status, 400);
+
+  const img = new URL(drive.imageUrl(file.id));
+  r = await req(img.pathname + img.search);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'image/png');
+  assert.equal((await req(img.pathname + '?s=vaara')).status, 404);
+
+  r = await req('/api/campaigns', { method: 'POST', body: JSON.stringify({ url: 'Puuverstas Oy', landingUrl: 'puuverstas.example/kesa', uploadFolder: folder.id }) });
+  assert.equal(r.status, 202, await r.clone().text());
+  assert.equal(started[0].brand, 'Puuverstas Oy');
+  assert.equal(started[0].url, '');
+  assert.equal(started[0].landingUrl, 'https://puuverstas.example/kesa');
+  assert.equal(started[0].uploadFolder.id, folder.id);
+  assert.match(started[0].uploadFolder.path, /^Kokoaja\//);
+
+  const other = g.add({ name: 'Muu', mimeType: FOLDER });
+  r = await req('/api/campaigns', { method: 'POST', body: JSON.stringify({ url: 'Puuverstas', uploadFolder: other }) });
+  assert.equal(r.status, 403);
+});
+
+test('rajapinta: brändin nimi ei käy ilman Driveä', async (t) => {
+  const { req } = await startServer(t, null);
+  const r = await req('/api/campaigns', { method: 'POST', body: JSON.stringify({ url: 'Puuverstas' }) });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /Google Drive/);
+  assert.deepEqual(await (await req('/api/drive/status')).json(), { configured: false, connected: false });
+});
