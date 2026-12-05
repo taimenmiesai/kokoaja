@@ -218,19 +218,21 @@ test('Google: merkkirajat, oma kohdesivu ja API-esikatselu', async () => {
   assert.equal(only.display, undefined);
 });
 
-test('valinnat: kuvakoot, uutiskirjepohjat ja video', () => {
+test('valinnat: kuvakoot ja uutiskirjepohjat', () => {
   const { parseOptions, OptionsError } = require('../lib/options');
   const now = new Date('2030-03-01T10:00:00Z');
   let o = parseOptions({ channels: ['facebook', 'google_display', 'uutiskirje'] }, now);
   assert.deepEqual(o.sizes, ['facebook', 'display', 'display_square']);
   assert.deepEqual(o.templates, ['custobar']);
-  assert.equal(o.video.enabled, false);
-  o = parseOptions({ channels: ['instagram', 'uutiskirje'], sizes: ['story', 'facebook'], templates: ['brevo', 'custobar'], video: { enabled: true, sizes: ['1:1', '16:9'], per: 'kulma' } }, now);
+  assert.equal(o.video, undefined, 'videota ei enää tehdä');
+  o = parseOptions({ channels: ['instagram', 'uutiskirje'], sizes: ['story', 'facebook'], templates: ['brevo', 'custobar'] }, now);
   assert.deepEqual(o.sizes, ['story'], 'valitsemattoman kanavan koko jätetään pois');
   assert.deepEqual(o.templates, ['custobar', 'brevo']);
-  assert.deepEqual(o.video, { enabled: true, sizes: ['1:1', '16:9'], per: 'kulma' });
   assert.throws(() => parseOptions({ channels: ['instagram'], sizes: [] }, now), OptionsError);
   assert.throws(() => parseOptions({ channels: ['uutiskirje'], templates: [] }, now), /vähintään yksi pohja/);
-  assert.throws(() => parseOptions({ channels: ['facebook'], video: { enabled: true, sizes: [] } }, now), /videolle/);
+  o = parseOptions({ channels: ['google_display', 'uutiskirje'], sizes: ['banner_300x250', 'newsletter_hero'] }, now);
+  assert.deepEqual(o.sizes, ['banner_300x250', 'newsletter_hero']);
+  assert.throws(() => parseOptions({ channels: ['google_display', 'uutiskirje'], sizes: ['newsletter_hero'] }, now), /Google Display/);
+  assert.deepEqual(parseOptions({ channels: ['uutiskirje'], sizes: [] }, now).sizes, [], 'kirjeen pääkuva on valinnainen');
   assert.deepEqual(parseOptions({ channels: ['google_haku'] }, now).sizes, [], 'haku ei tarvitse kuvia');
 });

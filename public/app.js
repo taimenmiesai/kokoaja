@@ -45,7 +45,30 @@ const scheduleText = (sc) => (sc ? `${fmtTime(sc.start)} – ${sc.end ? fmtTime(
 const fmtDate = (s) => (s ? new Date(s).toLocaleString('fi-FI', { dateStyle: 'short', timeStyle: 'short' }) : '');
 // Postgresin JSONB ei säilytä avainten järjestystä, joten vaiheet näytetään kiinteässä järjestyksessä.
 const STEP_ORDER = ['profiili', 'dalton', 'strategia', 'zuckerberg', 'larry', 'stefu', 'video'];
-const FORMAT_LABEL = { facebook: 'Facebook 1200×628', instagram: 'Instagram 1080×1350', instagram_square: 'Instagram 1080×1080', story: 'Story 1080×1920', display: 'Display 1200×628', display_square: 'Display 1200×1200' };
+const FORMAT_LABEL = {
+  facebook: 'Facebook 1200×628',
+  facebook_square: 'Facebook 1080×1080',
+  facebook_portrait: 'Facebook 1080×1350',
+  facebook_story: 'Facebook Story 1080×1920',
+  instagram: 'Instagram 1080×1350',
+  instagram_square: 'Instagram 1080×1080',
+  instagram_landscape: 'Instagram 1080×566',
+  story: 'Story 1080×1920',
+  display: 'Display 1200×628',
+  display_square: 'Display 1200×1200',
+  display_portrait: 'Display 960×1200',
+  banner_300x250: 'Banneri 300×250',
+  banner_336x280: 'Banneri 336×280',
+  banner_728x90: 'Banneri 728×90',
+  banner_300x600: 'Banneri 300×600',
+  banner_160x600: 'Banneri 160×600',
+  banner_320x50: 'Banneri 320×50',
+  banner_970x250: 'Banneri 970×250',
+};
+/** Vaakakuvat näytetään omalla rivillään. */
+const WIDE = new Set(['facebook', 'display', 'instagram_landscape', 'banner_728x90', 'banner_970x250', 'banner_320x50']);
+/** Pienet bannerit näytetään omassa koossaan, ei venytettynä. */
+const NATURAL = new Set(['banner_300x250', 'banner_336x280', 'banner_300x600', 'banner_160x600', 'banner_728x90', 'banner_320x50', 'banner_970x250']);
 const STATUS = { done: 'Valmis', running: 'Käynnissä', waiting: 'Odottaa Claudea', pending: 'Odottaa', failed: 'Epäonnistui', skipped: 'Ohitettu', ok: 'OK', warn: 'Tarkista', bad: 'Korjaa' };
 const badge = (s) => h('span', { class: `badge s-${s}` }, s === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, STATUS[s] || s);
 
@@ -76,7 +99,45 @@ function clear() {
 async function showHome() {
   clear();
   config = config || (await api('/api/config'));
-  const url = h('input', { id: 'url', name: 'url', inputmode: 'url', autocomplete: 'url', placeholder: 'esim. yritys.fi', required: true });
+  const url = h('input', { id: 'url', name: 'url', autocomplete: 'off', placeholder: 'esim. yritys.fi tai Uittokalusto', required: true });
+  const landing = h('input', { id: 'landingUrl', name: 'landingUrl', type: 'url', inputmode: 'url', autocomplete: 'off', placeholder: 'https://yritys.fi/kampanja' });
+  // Google Drive: yhteyden tila ja kuvien lataus
+  const drive = config.drive ? await api('/api/drive/status').catch(() => ({ configured: true, connected: false })) : { configured: false, connected: false };
+  const files = h('input', { id: 'uploads', name: 'uploads', type: 'file', accept: 'image/*', multiple: true, disabled: !drive.connected });
+  const filesInfo = h('p', { class: 'hint' });
+  const isUrl = (v) => /^[a-z][a-z0-9+.-]*:\/\//i.test(v) || (/\.[a-z]{2,}(\/|$|:)/i.test(v) && !/\s/.test(v));
+  const folderName = () => {
+    const v = url.value.trim();
+    let b = v;
+    if (isUrl(v)) {
+      try {
+        const host = new URL(/^[a-z]+:\/\//i.test(v) ? v : 'https://' + v).hostname.replace(/^www\./, '');
+        b = host.split('.').slice(0, -1).join('.') || host;
+        b = b.charAt(0).toUpperCase() + b.slice(1);
+      } catch {
+        b = '';
+      }
+    }
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Helsinki' }).format(new Date());
+    return `Kokoaja/${b || 'Brändi'} - ${theme.value.trim() || 'kampanja'} - ${day}`;
+  };
+  const syncFiles = () => {
+    const n = files.files ? files.files.length : 0;
+    filesInfo.textContent = n ? `${n} kuvaa tallennetaan kansioon ${folderName()}. Ladatut kuvat käytetään mainoksissa ensimmäisinä.` : 'Kuvat tallennetaan Driveen kansioon Kokoaja/‹brändi - kampanja - päivämäärä›. Kansio luodaan, jos sitä ei ole.';
+  };
+  syncFiles();
+  const params = new URLSearchParams((location.hash.split('?')[1] || ''));
+  const driveNote =
+    params.get('drive') === 'ok'
+      ? h('p', { class: 'note' }, 'Google Drive yhdistetty.')
+      : params.get('drive') === 'virhe'
+        ? h('p', { class: 'error', role: 'alert' }, params.get('viesti') || 'Google Driven yhdistäminen epäonnistui.')
+        : null;
+  const driveRow = !drive.configured
+    ? h('p', { class: 'hint' }, 'Google Drive ei ole käytössä (GOOGLE_CLIENT_ID puuttuu), joten brändin nimellä tehtävät kampanjat ja kuvien lataus eivät toimi.')
+    : drive.connected
+      ? h('p', { class: 'hint' }, `Google Drive yhdistetty${drive.email ? ` (${drive.email})` : ''}. `, h('a', { href: '/oauth/google/start' }, 'Yhdistä uudelleen'))
+      : h('p', {}, h('a', { class: 'button', href: '/oauth/google/start' }, 'Yhdistä Google Drive'), h('span', { class: 'hint' }, ' Tarvitaan brändin nimellä tehtäviin kampanjoihin ja kuvien lataukseen.'));
   const theme = h('input', { id: 'theme', name: 'theme', maxlength: '200', placeholder: 'esim. joulun lahjaideat' });
   // Kuvapankki: lomake muistaa edellisen arvon tässä selaimessa.
   const bank = h('input', { id: 'imageBank', name: 'imageBank', type: 'url', inputmode: 'url', placeholder: 'https://drive.google.com/drive/folders/…', autocomplete: 'off' });
@@ -112,35 +173,14 @@ async function showHome() {
     }));
   const sizeSet = h('fieldset', {}, h('legend', {}, 'Kuvakoot'), sizeGroups.map((g) => g.el));
 
-  // Video
-  const videoOn = box('video', 'on', false, { disabled: !config.video });
-  const vSizeBoxes = config.videoSizes.map((v) => box('vsize', v.key, v.key === '9:16'));
-  const perRadios = config.videoPer.map((v) => h('input', { type: 'radio', id: `per-${v.key}`, name: 'per', value: v.key, checked: v.key === 'kampanja' }));
-  const videoOpts = h(
-    'div',
-    { class: 'stack' },
-    h('div', { class: 'checks' }, vSizeBoxes.map((b, i) => checkLabel(b, config.videoSizes[i].label))),
-    h('div', { class: 'checks', role: 'radiogroup', 'aria-label': 'Videoiden määrä' }, perRadios.map((r, i) => checkLabel(r, config.videoPer[i].label))),
-    h('p', { class: 'hint' }, '10 sekuntia, ilman ääntä. Tekstit ja kuvat mainoksista, kuvat sivustolta tai kuvapankista. Yksi video vie noin puoli minuuttia.')
-  );
-  const videoSet = h(
-    'fieldset',
-    {},
-    h('legend', {}, 'Videomainos'),
-    checkLabel(videoOn, 'Tee videomainos'),
-    !config.video ? h('p', { class: 'hint' }, 'Videoita ei voi tehdä tällä palvelimella (ffmpeg puuttuu).') : null,
-    videoOpts
-  );
-
   const sync = () => {
     const news = checked('uutiskirje');
     sendWrap.hidden = !news;
     tplSet.hidden = !news;
     for (const g of sizeGroups) g.el.hidden = !checked(g.key);
     sizeSet.hidden = sizeGroups.every((g) => g.el.hidden);
-    videoOpts.hidden = !videoOn.checked;
   };
-  for (const b of [...chBoxes, videoOn]) b.addEventListener('change', sync);
+  for (const b of chBoxes) b.addEventListener('change', sync);
   sync();
   // Kun alku muuttuu, kirjeen oletuslähetys seuraa sitä, ellei sitä ole muutettu käsin.
   let sendTouched = false;
@@ -148,16 +188,17 @@ async function showHome() {
   start.addEventListener('input', () => {
     if (!sendTouched) send.value = start.value;
   });
-  for (const el of [...chBoxes, ...tplBoxes, ...sizeBoxes, videoOn, ...vSizeBoxes, start, end, send]) el.addEventListener('input', () => (err.hidden = true));
+  for (const el of [...chBoxes, ...tplBoxes, ...sizeBoxes, start, end, send]) el.addEventListener('input', () => (err.hidden = true));
   const form = h(
     'form',
     { class: 'card stack' },
     h('h1', {}, 'Uusi kampanja'),
-    h('p', { class: 'meta' }, 'Syötä sivuston osoite. Agentit tekevät kampanjarakenteen, Meta- ja Google-mainokset, uutiskirjeen ja halutessasi videon sivuston omalla ilmeellä. Mitään ei julkaista.'),
+    driveNote,
+    h('p', { class: 'meta' }, 'Syötä sivuston osoite tai brändin nimi. Brändin nimellä kampanja tehdään Driveen tallennetuista brändin tiedoista (Brändin rakennuspalikat, raportit, logo ja kuvat). Agentit tekevät kampanjarakenteen, Meta- ja Google-mainokset, ja uutiskirjeen sivuston omalla ilmeellä. Mitään ei julkaista.'),
     h(
       'div',
       { class: 'row' },
-      h('div', {}, h('label', { for: 'url' }, 'Sivuston osoite'), url),
+      h('div', {}, h('label', { for: 'url' }, 'Sivuston osoite tai brändin nimi'), url),
       h('div', {}, h('label', { for: 'theme' }, 'Teema ', h('span', { class: 'hint' }, '(valinnainen)')), theme),
       h('div', {}, h('label', { for: 'goal' }, 'Tavoite'), goal)
     ),
@@ -168,6 +209,15 @@ async function showHome() {
       bank,
       h('p', { class: 'hint' }, 'Jos annat kansion, mainosten kuvat haetaan siitä eikä sivustolta. Kuvat valitaan teeman mukaan alikansioiden ja tiedostojen nimistä. Kansio pitää jakaa "Kaikki, joilla on linkki" -oikeudella.')
     ),
+    h('div', {}, h('label', { for: 'uploads' }, 'Lataa kuvia ', h('span', { class: 'hint' }, '(valinnainen, enintään 15 kuvaa, 20 Mt/kuva)')), files, filesInfo),
+    h(
+      'div',
+      {},
+      h('label', { for: 'landingUrl' }, 'Kohdelinkki ', h('span', { class: 'hint' }, '(valinnainen)')),
+      landing,
+      h('p', { class: 'hint' }, 'Sivu, jolle kaikki mainokset ja uutiskirjeen pääpainike ohjaavat. Tyhjänä agentit valitsevat kohdesivut sivustolta. Brändin nimellä tehdyssä kampanjassa käytetään muuten brändin tiedoissa olevaa sivustoa.')
+    ),
+    driveRow,
     h(
       'fieldset',
       { class: 'checks' },
@@ -188,7 +238,6 @@ async function showHome() {
         sendWrap
       )
     ),
-    videoSet,
     config.claudeMode === 'queue'
       ? h('p', { class: 'note' }, 'Tekstit kirjoittaa Claude-ajo, joka käynnistyy uudesta kampanjasta. Sivu hakee profiilin ja sivutarkastuksen heti, ja kampanja valmistuu, kun Claude-ajo on kirjoittanut tekstit.')
       : null,
@@ -196,7 +245,10 @@ async function showHome() {
     err,
     h('div', { class: 'actions' }, btn)
   );
-  url.addEventListener('input', () => (err.hidden = true));
+  url.addEventListener('input', () => ((err.hidden = true), syncFiles()));
+  theme.addEventListener('input', syncFiles);
+  files.addEventListener('change', () => ((err.hidden = true), syncFiles()));
+  landing.addEventListener('input', () => (err.hidden = true));
   bank.addEventListener('input', () => (err.hidden = true));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -207,10 +259,34 @@ async function showHome() {
       chBoxes[0].focus();
       return;
     }
+    const chosen = files.files ? [...files.files] : [];
+    if (chosen.length > 15) {
+      err.textContent = 'Valitse enintään 15 kuvaa.';
+      err.hidden = false;
+      return;
+    }
+    const big = chosen.find((f) => f.size > 20 * 1024 * 1024);
+    if (big) {
+      err.textContent = `Kuva ${big.name} on liian suuri (enintään 20 Mt).`;
+      err.hidden = false;
+      return;
+    }
     btn.disabled = true;
     btn.textContent = 'Käynnistetään…';
     try {
-      const payload = { url: url.value, theme: theme.value, goal: goal.value, channels, start: start.value, end: end.value, imageBank: bank.value.trim() };
+      const payload = { url: url.value, landingUrl: landing.value.trim(), theme: theme.value, goal: goal.value, channels, start: start.value, end: end.value, imageBank: bank.value.trim() };
+      if (chosen.length) {
+        btn.textContent = 'Luodaan kansio…';
+        const folder = await api('/api/drive/folders', { method: 'POST', body: JSON.stringify({ target: url.value, theme: theme.value }) });
+        for (const [i, f] of chosen.entries()) {
+          btn.textContent = `Ladataan kuvia ${i + 1}/${chosen.length}…`;
+          const r = await fetch(`/api/drive/folders/${encodeURIComponent(folder.id)}/files?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'content-type': f.type || 'image/jpeg' }, body: f });
+          if (!r.ok) throw new Error(`${f.name}: ${((await r.json().catch(() => null)) || {}).error || 'lataus epäonnistui'}`);
+        }
+        payload.uploadFolder = folder.id;
+        files.value = '';
+        btn.textContent = 'Käynnistetään…';
+      }
       try {
         localStorage.setItem('kokoaja.imageBank', payload.imageBank);
       } catch {
@@ -221,9 +297,6 @@ async function showHome() {
         payload.templates = tplBoxes.filter((b) => b.checked).map((b) => b.value);
       }
       payload.sizes = sizeBoxes.filter((b) => b.checked).map((b) => b.value);
-      payload.video = videoOn.checked
-        ? { enabled: true, sizes: vSizeBoxes.filter((b) => b.checked).map((b) => b.value), per: (perRadios.find((r) => r.checked) || {}).value }
-        : { enabled: false };
       const r = await api('/api/campaigns', { method: 'POST', body: JSON.stringify(payload) });
       location.hash = `#/k/${r.id}`;
     } catch (ex) {
@@ -255,8 +328,8 @@ async function showHome() {
           h(
             'div',
             {},
-            h('a', { href: `#/k/${c.id}` }, c.title || c.url),
-            h('div', { class: 'meta' }, [c.url, c.theme && `teema: ${c.theme}`, fmtDate(c.createdAt)].filter(Boolean).join(' · '))
+            h('a', { href: `#/k/${c.id}` }, c.title || c.brand || c.url),
+            h('div', { class: 'meta' }, [c.brand ? `brändi: ${c.brand}` : c.url, c.theme && `teema: ${c.theme}`, fmtDate(c.createdAt)].filter(Boolean).join(' · '))
           ),
           badge(c.status)
         )
@@ -281,8 +354,8 @@ async function showCampaign(id, tab) {
   clear();
   app.append(
     h('p', {}, h('a', { href: '#/' }, '← Kaikki kampanjat')),
-    h('h1', {}, c.title || c.url),
-    h('p', { class: 'meta' }, [c.url, c.theme && `teema: ${c.theme}`, c.imageBank && 'kuvat kuvapankista', config && (config.goals.find((g) => g.key === c.goal) || {}).label, fmtDate(c.createdAt)].filter(Boolean).join(' · ')),
+    h('h1', {}, c.title || c.brand || c.url),
+    h('p', { class: 'meta' }, [c.url, c.brand && `brändin tiedot Drivesta (${(c.brandFolder && c.brandFolder.name) || c.brand})`, c.landingUrl && `kohdelinkki ${c.landingUrl}`, c.theme && `teema: ${c.theme}`, c.imageBank && 'kuvat kuvapankista', c.uploadFolder && `ladatut kuvat: ${c.uploadFolder.path}`, config && (config.goals.find((g) => g.key === c.goal) || {}).label, fmtDate(c.createdAt)].filter(Boolean).join(' · ')),
     h('p', { class: 'meta' }, [`Kanavat: ${channelsOf(c).map(channelLabel).join(', ')}`, c.schedule && `Kampanja-aika: ${scheduleText(c.schedule)}`].filter(Boolean).join(' · ')),
     h(
       'div',
@@ -311,7 +384,7 @@ async function showCampaign(id, tab) {
     (ch.includes('facebook') || ch.includes('instagram')) && ['meta', 'Meta', () => viewMeta(c)],
     (ch.includes('google_haku') || ch.includes('google_display')) && ['google', 'Google', () => viewGoogle(c)],
     ch.includes('uutiskirje') && ['uutiskirje', 'Uutiskirje', () => viewEmail(c)],
-    c.video && c.video.enabled && ['video', 'Video', () => viewVideo(c)],
+    c.videos && ['video', 'Video', () => viewVideo(c)],
     ['tarkistukset', 'Tarkistukset', () => viewChecks(c)],
   ].filter(Boolean);
   if (tab === 'custobar') tab = 'uutiskirje';
@@ -436,10 +509,10 @@ function viewMeta(c) {
             'div',
             {},
             h('p', { class: 'meta' }, `Ryhmä: ${ad.adSetName} · CTA: ${ad.facebook.cta}`),
-            ad.assets.facebook
+            Object.keys(ad.assets).some((f) => f.startsWith('facebook'))
               ? [copyBlock('Facebook: ensisijainen teksti', ad.facebook.primaryText), copyBlock('Facebook: otsikko', ad.facebook.headline), copyBlock('Facebook: kuvaus', ad.facebook.description)]
               : null,
-            ad.assets.instagram || ad.assets.instagram_square || ad.assets.story
+            ad.assets.instagram || ad.assets.instagram_square || ad.assets.instagram_landscape || ad.assets.story
               ? [copyBlock('Instagram: teksti', ad.instagram.caption + '\n\n' + ad.instagram.hashtags.map((t) => '#' + t).join(' ')), copyBlock('Story: CTA-painike', ad.story.ctaHint)]
               : null,
             Object.entries(ad.links).map(([f, u]) => copyBlock(`Linkki (${FORMAT_LABEL[f] || f})`, u)),
@@ -460,8 +533,9 @@ function shots(c, assets, alt) {
     'div',
     { class: 'shots' },
     Object.entries(assets).map(([f, name]) => {
-      const wide = f === 'facebook' || f === 'display';
-      return h('a', { href: fileUrl(c.id, name), target: '_blank', class: wide ? 'shot-fb' : null }, h('img', { class: wide ? 'shot-fb' : null, src: fileUrl(c.id, name), alt: `${FORMAT_LABEL[f] || f}: ${alt}`, loading: 'lazy' }));
+      const wide = WIDE.has(f);
+      const cls = [wide ? 'shot-fb' : null, NATURAL.has(f) ? 'shot-natural' : null].filter(Boolean).join(' ') || null;
+      return h('a', { href: fileUrl(c.id, name), target: '_blank', class: wide ? 'shot-fb' : null }, h('img', { class: cls, src: fileUrl(c.id, name), alt: `${FORMAT_LABEL[f] || f}: ${alt}`, loading: 'lazy' }));
     })
   );
 }
@@ -601,7 +675,10 @@ function viewEmail(c) {
       { class: 'card stack' },
       e.sendAt ? h('p', {}, h('b', {}, 'Lähetysaika: '), fmtTime(e.sendAt), h('span', { class: 'meta' }, ` (ajasta ${where}, kokoaja ei lähetä)`)) : null,
       copyBlock('Aiherivi', e.subject),
-      copyBlock('Esikatseluteksti', e.preheader)
+      copyBlock('Esikatseluteksti', e.preheader),
+      e.heroAsset
+        ? h('div', {}, h('img', { src: fileUrl(c.id, e.heroAsset), alt: e.heroAlt || 'Pääkuva', loading: 'lazy', style: 'width:100%;height:auto;border-radius:8px' }), h('div', { class: 'actions' }, h('a', { href: fileUrl(c.id, e.heroAsset) + '?download=1' }, 'Lataa pääkuva 1200×600')))
+        : null
     ),
   ];
   if (e.assets) out.push(...emailTemplateSection(c, 'Custobar-pohja', e.assets, 'Liitä HTML Custobariin. Täydennä CUSTOBAR_-paikkamerkit (lähettäjä, tietosuojaseloste) ja lähetä testikirje ennen varsinaista lähetystä.'));
@@ -631,6 +708,7 @@ function viewChecks(c) {
   const out = [h('p', { class: 'meta' }, 'Koneelliset tarkistukset, agenttien oma tarkistuslista (laki, Metan ja Googlen käytännöt, SEO/GEO, uutiskirje) ja John Daltonin sivutarkastus.')];
   if (k.schedule && k.schedule.length) out.push(h('h2', {}, 'Aikataulu'), checkTable(k.schedule));
   if (k.imageBank && k.imageBank.length) out.push(h('h2', {}, 'Kuvapankki'), checkTable(k.imageBank));
+  if (k.uploads && k.uploads.length) out.push(h('h2', {}, 'Ladatut kuvat'), checkTable(k.uploads));
   for (const a of k.meta || []) out.push(h('h2', {}, `Meta: ${a.adId}`), checkTable(a.items));
   if (k.metaAi && k.metaAi.length) out.push(h('h2', {}, 'Meta: Zuckerbergin tarkistuslista'), checkTable(k.metaAi));
   if (k.google && k.google.length) out.push(h('h2', {}, 'Google Ads'), checkTable(k.google));

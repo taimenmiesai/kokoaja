@@ -1,12 +1,11 @@
 # Kokoaja
 
-Kampanjakokoaja: syötä sivuston osoite, ja napin painalluksella syntyy kampanjarakenne ja kaikki materiaali tarkasteltavaksi.
+Kampanjakokoaja: syötä sivuston osoite tai brändin nimi, ja napin painalluksella syntyy kampanjarakenne ja kaikki materiaali tarkasteltavaksi.
 
 - **John Dalton** tarkastaa sivuston (sivutarkastajan rajapinnan kautta, jos se on kytketty).
 - **Zuckerberg** tekee Meta-kampanjan rakenteen, mainostekstit ja mainoskuvat valituissa koissa.
 - **Larry** tekee Google Ads -hakusanamainonnan (mainosryhmät, hakusanat, otsikot, kuvaukset, sivustolinkit) ja Display-mainokset kuvineen.
 - **Stefu** tekee uutiskirjeen Custobar- ja/tai Brevo-pohjalle HTML- ja tekstiversiona sekä esikatselukuvat.
-- **Videomainos** (valinnainen): 10 sekunnin MP4 ilman ääntä sivuston omista kuvista ja mainosteksteistä.
 
 Mitään ei julkaista Metaan, Googleen, Custobariin eikä Brevoon. Kaikki materiaali jää vain tarkasteltavaksi ja ladattavaksi. Olemassa olevia repoja (sivutarkastaja, metamainonta, sahkoposti) ei muuteta, vaan niiden säännöt on otettu tähän pohjaksi.
 
@@ -14,8 +13,15 @@ Mitään ei julkaista Metaan, Googleen, Custobariin eikä Brevoon. Kaikki materi
 
 - **Kanavat**: Facebook, Instagram, Google-hakumainonta, Google Display ja uutiskirje raksiruuduilla, vähintään yksi. Vain valittujen kanavien materiaali tehdään: ilman Facebookia ja Instagramia Zuckerberg ohitetaan, ilman Googlea Larry ohitetaan ja ilman uutiskirjettä Stefu ohitetaan.
 - **Uutiskirjepohja**: Custobar, Brevo tai molemmat. Brevo-pohja perustuu käyttäjän Brevo-kirjepohjaan ja käyttää Brevon merkintöjä (`{{ mirror }}`, `{{ unsubscribe }}`, `{{ contact.FIRSTNAME }}`).
-- **Kuvakoot**: Facebook-syöte 1200×628, Instagram neliö 1080×1080, pysty 1080×1350, story 1080×1920, Display vaaka 1200×628 ja neliö 1200×1200. Jokaiselle kuvia käyttävälle kanavalle vähintään yksi.
-- **Videomainos**: koot 9:16, 4:5, 1:1 ja 16:9, yksi video kampanjalle tai jokaiselle viestikulmalle. Vaatii palvelimelle ffmpegin (Docker-kuvassa mukana). Videon epäonnistuminen ei kaada kampanjaa. Tilan säästämiseksi vain 10 uusimman kampanjan videot säilytetään.
+- **Kuvakoot** kanavittain (oletuksena valitut lihavoitu):
+  - Facebook: **syöte 1200×628**, neliö 1080×1080, pysty 1080×1350, Story ja Reels 1080×1920
+  - Instagram: neliö 1080×1080, **pysty 1080×1350**, **Story ja Reels 1080×1920**, vaaka 1080×566
+  - Google Display: **vaaka 1200×628**, **neliö 1200×1200**, pysty 960×1200 ja bannerit 300×250, 336×280, 728×90, 300×600, 160×600, 320×50, 970×250. Pienissä bannereissa on karsittu asettelu: kuva, otsikko, logo ja painike.
+  - Uutiskirje: pääkuva 1200×600 (valinnainen, ladattava kuva kirjeen pääkuvasta)
+
+  Jokaiselle kuvia käyttävälle mainoskanavalle vähintään yksi.
+- **Kohdelinkki** (valinnainen): sivu, jolle kaikki mainokset ja uutiskirjeen pääpainike ohjaavat UTM-tunnisteineen.
+- **Videomainos** poistettiin 5.12.2026. Aiemmin tehdyt videot näkyvät edelleen vanhoissa kampanjoissa.
 - **Aikataulu**: alku, valinnainen loppu ja uutiskirjeen lähetysaika, päivä ja kellonaika Suomen aikaa. Oletus on seuraava arkipäivä klo 9.00 ja kesto kaksi viikkoa. Ajat menevät kampanjarunkoon, Metan esikatseluun (start_time, end_time) ja kirjeen tietoihin. Mitään ei ajasteta eikä lähetetä.
 
 ## Miten kampanja syntyy
@@ -26,19 +32,43 @@ Mitään ei julkaista Metaan, Googleen, Custobariin eikä Brevoon. Kaikki materi
 4. Zuckerberg: kampanja, mainosryhmät ja enintään kolme mainosta kolmessa koossa. Mukana API-esikatselu (tila PAUSED), jota ei lähetetä minnekään.
 5. Larry: hakusanamainonta ja Display, API-esikatselu (tila PAUSED).
 6. Stefu: uutiskirje Custobarin moduulirakenteella (`--weblink--`, `--unsubscribe_link--`, `CUSTOBAR_`-paikkamerkit) ja/tai Brevo-pohjalla.
-7. Video valituissa koissa.
-8. Koneelliset tarkistukset: pituudet, Googlen merkkirajat, hakusanat, UTM-seuranta, kohdesivut, alt-tekstit, linkit ja kirjeen koko.
+7. Koneelliset tarkistukset: pituudet, Googlen merkkirajat, hakusanat, UTM-seuranta, kohdesivut, alt-tekstit, linkit ja kirjeen koko.
 
 Kampanjat ajetaan yksi kerrallaan, ja jonossa voi olla enintään kolme.
 
 ## Kuvapankki
 
-Lomakkeelle voi antaa valinnaisen Google Drive -kansion. Silloin mainosten, uutiskirjeen ja videon kuvat haetaan kansiosta eikä sivustolta (teksti, värit ja logo tulevat yhä sivustolta).
+Lomakkeelle voi antaa valinnaisen Google Drive -kansion. Silloin mainosten ja uutiskirjeen kuvat haetaan kansiosta eikä sivustolta (teksti, värit ja logo tulevat yhä sivustolta).
 
 - Kansio pitää jakaa **"Kaikki, joilla on linkki: katselija"**.
 - Kuvat valitaan teeman mukaan: teeman sanoja haetaan alikansioiden ja tiedostojen nimistä (esim. teema "joulu" löytää kansion `Joulu/` ja tiedoston `joululahjat_lohi.jpg`). Ilman teemaa käytetään kaikkia kuvia. Alikansioita luetaan kolme tasoa.
 - Jos teemaan sopivia kuvia on alle kolme tai kansiota ei voi lukea, kuvia täydennetään sivuston kuvilla, ja Tarkistuksiin tulee varoitus.
 - Lomake muistaa edellisen kuvapankin samassa selaimessa.
+
+## Kuvien lataus
+
+Kuvapankin alla voi valita kuvia omalta laitteelta (enintään 15, 20 Mt/kuva). Ne tallennetaan Driveen kansioon `Kokoaja/<brändi> - <teema> - <päivämäärä>` (esim. `Kokoaja/Uittokalusto - Kesä - 2026-12-05`). Kokoaja- ja kampanjakansio luodaan, jos niitä ei ole. Ladatut kuvat käytetään mainoksissa ensimmäisinä, sitten kuvapankki ja lopuksi sivuston tai brändikansion kuvat. Vaatii Google Drive -yhteyden.
+
+## Brändin nimellä ilman osoitetta
+
+Osoitekenttään voi kirjoittaa brändin nimen (esim. `Uittokalusto`). Silloin kokoaja hakee Drivesta samannimisen brändikansion (esim. `Uittokalusto Oy`) ja tekee kampanjan sen tiedoista sekä teemasta ja tavoitteesta:
+
+- **Brändin rakennuspalikat** -taulukko kaikkine välilehtineen (brändikortti, värimaailma, kohderyhmät, äänensävy). Värit tulevat Värimaailma-välilehdeltä.
+- Kansion Google-dokumentit (esim. Brändiraportti, Mainonnan pohja), enintään neljä.
+- Logo (tiedostonimessä "logo") ja kansion kuvat. Mainossarjat-kansioiden vanhoja mainoksia ei käytetä.
+- Sivustoa ei lueta eikä Dalton tarkasta sitä. Mainokset ohjaavat kohdelinkkiin tai, jos sitä ei anneta, brändin tiedoista löytyvään sivustoon (esim. "uittokalusto.fi").
+
+## Google Drive -yhteys
+
+Brändin nimellä tehtävät kampanjat ja kuvien lataus käyttävät käyttäjän omaa Google-tiliä. Kertaluonteinen asetus:
+
+1. [Google Cloud Console](https://console.cloud.google.com/): ota käyttöön **Google Drive API** ja **Google Sheets API** (APIs & Services → Library).
+2. Google Auth Platform → Branding: sovelluksen nimi Kokoaja. Audience: External ja **Publish app** (In production). Testing-tilassa yhteys vanhenee 7 päivässä.
+3. Clients → Create client → Web application. Authorized redirect URI: `https://<palvelu>.onrender.com/oauth/google/callback`.
+4. Renderiin `GOOGLE_CLIENT_ID` ja `GOOGLE_CLIENT_SECRET`, sitten Manual Deploy.
+5. Kokoajan etusivulla **Yhdistä Google Drive**. Google varoittaa vahvistamattomasta sovelluksesta: Advanced → Go to Kokoaja. Yhteys tallentuu tietokantaan.
+
+Drive-kuvat näytetään ja renderöidään kokoajan kautta allekirjoitetuilla osoitteilla (`/api/drive/images/...`), joten kuvia ei tarvitse jakaa julkisesti.
 
 ## Ympäristömuuttujat
 
@@ -50,6 +80,8 @@ Lomakkeelle voi antaa valinnaisen Google Drive -kansion. Silloin mainosten, uuti
 | `DALTON_PASSWORD` | ei | Sivutarkastajan salasana |
 | `ROUTINE_TOKEN` | ei | Claude-ajon API-käynnistimen avain. Jonotilassa uusi kampanja käynnistää ajon, ks. [CLAUDE_AJO.md](CLAUDE_AJO.md). |
 | `CLAUDE_MODEL` | ei | Oletus `claude-opus-5-5` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | ei | Google OAuth -asiakas Drive-yhteydelle (brändin nimellä tehtävät kampanjat ja kuvien lataus), ks. yllä. |
+| `PUBLIC_URL` | ei | Palvelun julkinen osoite. Renderissä tulee automaattisesti (`RENDER_EXTERNAL_URL`). |
 | `GOOGLE_API_KEY` | ei | Google-rajapinnan avain (Drive API). Kuvapankki luetaan sillä, jos se on annettu. Ilman sitä luetaan Driven julkinen kansionäkymä. |
 
 ## Kaksi tapaa kirjoittaa tekstit

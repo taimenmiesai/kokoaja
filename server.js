@@ -10,13 +10,28 @@ const { createQueueClaude } = require('./lib/queue');
 const { createPipeline } = require('./lib/pipeline');
 const { createRoutine } = require('./lib/routine');
 const { GOALS } = require('./lib/agents');
-const { CHANNELS, TEMPLATES, IMAGE_SIZES, VIDEO_SIZES, VIDEO_PER, parseOptions, OptionsError, defaultSchedule, isoToHelsinki } = require('./lib/options');
+const { DriveError, brandFromUrl, MAX_UPLOAD } = require('./lib/gdrive');
+const { CHANNELS, TEMPLATES, IMAGE_SIZES, parseOptions, OptionsError, defaultSchedule, isoToHelsinki } = require('./lib/options');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ALLOW_PRIVATE = process.env.ALLOW_PRIVATE_URLS === '1';
 const MAX_QUEUE = 3;
 
-function createApp({ store, pipeline, routine = null, allowPrivate = ALLOW_PRIVATE, info = {} }) {
+/** Onko syöte osoite (sisältää pisteen, ei välilyöntejä) vai brändin nimi. */
+const looksLikeUrl = (s) => /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || (/\.[a-z]{2,}(\/|$|:)/i.test(s) && !/\s/.test(s));
+
+/** Tarkistaa käyttäjän osoitteen ja sen, ettei se ole sisäverkossa. */
+async function checkedUrl(input, allowPrivate) {
+  const url = parseUserUrl(input);
+  if (!allowPrivate) {
+    const host = await checkHost(url.hostname);
+    if (host === 'notfound') throw new UrlError('Osoitetta ei löytynyt. Tarkista kirjoitusasu.');
+    if (host === 'private') throw new UrlError('Sisäverkon osoitteita ei voi käyttää.');
+  }
+  return url;
+}
+
+function createApp({ store, pipeline, routine = null, drive = null, allowPrivate = ALLOW_PRIVATE, info = {} }) {
   const app = express();
   let queued = 0;
 
@@ -38,12 +53,10 @@ function createApp({ store, pipeline, routine = null, allowPrivate = ALLOW_PRIVA
       channels: Object.entries(CHANNELS).map(([key, label]) => ({ key, label })),
       templates: Object.entries(TEMPLATES).map(([key, label]) => ({ key, label })),
       imageSizes: Object.entries(IMAGE_SIZES).map(([key, s]) => ({ key, label: s.label, channel: s.channel, on: s.on })),
-      videoSizes: Object.entries(VIDEO_SIZES).map(([key, s]) => ({ key, label: s.label })),
-      videoPer: Object.entries(VIDEO_PER).map(([key, label]) => ({ key, label })),
-      video: Boolean(info.video),
       // Lomakkeen oletusajat Suomen aikaa (datetime-local-muoto).
       scheduleDefaults: { start: isoToHelsinki(def.start), end: isoToHelsinki(def.end), emailSendAt: isoToHelsinki(def.emailSendAt) },
       dalton: Boolean(info.dalton),
+      drive: Boolean(drive),
       claude: Boolean(info.claude),
       claudeMode: pipeline.mode || 'api',
       store: store.kind,
@@ -52,17 +65,41 @@ function createApp({ store, pipeline, routine = null, allowPrivate = ALLOW_PRIVA
 
   app.post('/api/campaigns', async (req, res) => {
     const body = req.body || {};
-    let url;
+    const target = String(body.url || '').trim();
+    let url = null;
+    let brand = null;
+    let landingUrl = null;
     try {
-      url = parseUserUrl(body.url);
-      if (!allowPrivate) {
-        const host = await checkHost(url.hostname);
-        if (host === 'notfound') throw new UrlError('Osoitetta ei löytynyt. Tarkista kirjoitusasu.');
-        if (host === 'private') throw new UrlError('Sisäverkon osoitteita ei voi käyttää.');
+      if (!target) throw new UrlError('Anna sivuston osoite tai brändin nimi.');
+      if (looksLikeUrl(target)) url = await checkedUrl(target, allowPrivate);
+      else {
+        brand = target.replace(/\s+/g, ' ').slice(0, 80);
+        if (brand.length < 2) throw new UrlError('Anna sivuston osoite tai brändin nimi.');
+        if (!drive) throw new UrlError('Brändin nimellä voi tehdä kampanjan vasta, kun Google Drive on otettu käyttöön (GOOGLE_CLIENT_ID).');
+        if (!(await drive.status()).connected) throw new UrlError('Yhdistä Google Drive ensin, jotta brändin tiedot voidaan lukea.');
+      }
+      if (String(body.landingUrl || '').trim()) {
+        try {
+          landingUrl = (await checkedUrl(body.landingUrl, allowPrivate)).href;
+        } catch (err) {
+          if (err instanceof UrlError) throw new UrlError('Kohdelinkki: ' + err.message);
+          throw err;
+        }
       }
     } catch (err) {
       if (err instanceof UrlError) return res.status(400).json({ error: err.message });
       throw err;
+    }
+    let uploadFolder = null;
+    if (body.uploadFolder) {
+      if (!drive) return res.status(400).json({ error: 'Google Drive ei ole käytössä.' });
+      try {
+        const f = await drive.assertCampaignFolder(String(body.uploadFolder));
+        uploadFolder = { id: f.id, name: f.name, path: `Kokoaja/${f.name}`, url: `https://drive.google.com/drive/folders/${f.id}` };
+      } catch (err) {
+        if (err instanceof DriveError) return res.status(err.status).json({ error: err.message });
+        throw err;
+      }
     }
     const theme = String(body.theme || '').trim().slice(0, 200);
     const goal = GOALS[body.goal] ? body.goal : 'liikenne';
@@ -75,10 +112,10 @@ function createApp({ store, pipeline, routine = null, allowPrivate = ALLOW_PRIVA
     }
     if (queued >= MAX_QUEUE) return res.status(503).json({ error: 'Jonossa on jo useampi kampanja. Odota, että ne valmistuvat.' });
     queued++;
-    const { campaign, done } = await pipeline.start({ url: url.href, theme, goal, ...options });
+    const { campaign, done } = await pipeline.start({ url: url ? url.href : '', brand, landingUrl, uploadFolder, theme, goal, ...options });
     done.finally(() => queued--);
     // Jonotilassa uusi kampanja käynnistää Claude-ajon, ellei ajo ole jo käynnissä.
-    if (routine && pipeline.mode === 'queue') routine.fire(`Uusi kampanja ${campaign.id}: ${url.href}`);
+    if (routine && pipeline.mode === 'queue') routine.fire(`Uusi kampanja ${campaign.id}: ${url ? url.href : brand}`);
     res.status(202).json({ id: campaign.id });
   });
 
@@ -130,9 +167,96 @@ function createApp({ store, pipeline, routine = null, allowPrivate = ALLOW_PRIVA
     res.send(Buffer.from(a.data));
   });
 
+  // ---------- Google Drive ----------
+  const driveErr = (res, err) => {
+    if (err instanceof DriveError) return res.status(err.status).json({ error: err.message });
+    throw err;
+  };
+
+  app.get('/api/drive/status', async (req, res) => {
+    if (!drive) return res.json({ configured: false, connected: false });
+    res.json(await drive.status());
+  });
+
+  app.get('/oauth/google/start', (req, res) => {
+    if (!drive) return res.status(404).type('text').send('Google Drive ei ole käytössä (GOOGLE_CLIENT_ID).');
+    res.redirect(drive.authUrl());
+  });
+
+  app.get('/oauth/google/callback', async (req, res) => {
+    if (!drive) return res.status(404).type('text').send('Google Drive ei ole käytössä.');
+    try {
+      await drive.handleCallback({ code: String(req.query.code || ''), state: String(req.query.state || ''), error: req.query.error ? String(req.query.error) : null });
+      res.redirect('/#/?drive=ok');
+    } catch (err) {
+      if (!(err instanceof DriveError)) console.error(err);
+      res.redirect('/#/?drive=virhe&viesti=' + encodeURIComponent(err instanceof DriveError ? err.message : 'Yhdistäminen epäonnistui.'));
+    }
+  });
+
+  app.post('/api/drive/disconnect', async (req, res) => {
+    if (!drive) return res.status(404).json({ error: 'Google Drive ei ole käytössä.' });
+    await drive.disconnect();
+    res.json({ ok: true });
+  });
+
+  /** Luo tai hakee kampanjan kuvakansion Kokoaja/<brändi - kampanja - pvm>. */
+  app.post('/api/drive/folders', async (req, res) => {
+    if (!drive) return res.status(404).json({ error: 'Google Drive ei ole käytössä.' });
+    const body = req.body || {};
+    const target = String(body.target || '').trim();
+    let brand = target;
+    if (looksLikeUrl(target)) {
+      try {
+        brand = brandFromUrl(parseUserUrl(target).href);
+      } catch {
+        brand = '';
+      }
+    }
+    if (!brand) return res.status(400).json({ error: 'Anna ensin sivuston osoite tai brändin nimi.' });
+    try {
+      res.json(await drive.campaignFolder({ brand, theme: String(body.theme || '').trim() }));
+    } catch (err) {
+      driveErr(res, err);
+    }
+  });
+
+  /** Tallentaa yhden kuvan kampanjan kuvakansioon. Runko on kuvan tavut. */
+  app.post('/api/drive/folders/:id/files', express.raw({ type: 'image/*', limit: MAX_UPLOAD }), async (req, res) => {
+    if (!drive) return res.status(404).json({ error: 'Google Drive ei ole käytössä.' });
+    if (!Buffer.isBuffer(req.body)) return res.status(400).json({ error: 'Lähetä kuva.' });
+    try {
+      const f = await drive.upload(req.params.id, String(req.query.name || 'kuva'), String(req.headers['content-type'] || '').split(';')[0].trim(), req.body);
+      res.json(f);
+    } catch (err) {
+      driveErr(res, err);
+    }
+  });
+
+  // Drive-kuvat allekirjoitetulla osoitteella: mainosten renderöinti ja esikatselu.
+  const imageCache = new Map();
+  app.get('/api/drive/images/:id', async (req, res) => {
+    if (!drive || !drive.verifyImage(req.params.id, req.query.s)) return res.status(404).json({ error: 'Kuvaa ei löytynyt.' });
+    try {
+      let img = imageCache.get(req.params.id);
+      if (!img) {
+        img = await drive.imageBytes(req.params.id);
+        imageCache.set(req.params.id, img);
+        while (imageCache.size > 20) imageCache.delete(imageCache.keys().next().value);
+      }
+      res.setHeader('Content-Type', img.contentType);
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+      if (img.contentType === 'image/svg+xml') res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+      res.send(img.data);
+    } catch (err) {
+      driveErr(res, err);
+    }
+  });
+
   app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
   app.use((err, req, res, next) => {
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Kuva on liian suuri (enintään 20 Mt).' });
     console.error(err);
     if (res.headersSent) return next(err);
     res.status(500).json({ error: 'Odottamaton virhe. Yritä uudelleen.' });
@@ -147,17 +271,25 @@ async function main() {
   const dalton = createDalton({ baseUrl: process.env.DALTON_URL, password: process.env.DALTON_PASSWORD });
   const { collectProfile } = require('./lib/profile');
   const { renderCreative, renderEmail } = require('./lib/render');
-  const { renderVideo, hasFfmpeg } = require('./lib/video');
-  const video = hasFfmpeg();
-  const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, renderVideo: video ? renderVideo : null, allowPrivate: ALLOW_PRIVATE });
+  const { createDrive } = require('./lib/gdrive');
+  const { collectBrandProfile } = require('./lib/brand');
+  const publicUrl = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
+  const drive = createDrive({
+    clientId: process.env.GOOGLE_CLIENT_ID,
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+    redirectUri: `${publicUrl}/oauth/google/callback`,
+    publicUrl,
+    store,
+  });
+  const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, allowPrivate: ALLOW_PRIVATE, drive, collectBrandProfile });
   const routine = claude.mode === 'queue' ? createRoutine() : null;
-  const app = createApp({ store, pipeline, routine, info: { claude, dalton, video } });
+  const app = createApp({ store, pipeline, routine, drive, info: { claude, dalton } });
   app.listen(PORT, () => {
     console.log(`Kokoaja käynnissä portissa ${PORT}. Arkisto: ${store.kind}.`);
     if (claude.mode === 'queue') console.log('ANTHROPIC_API_KEY puuttuu: tekstit kirjoittaa ajastettu Claude-ajo (/api/tasks).');
     if (claude.mode === 'queue') console.log(routine ? 'Uusi kampanja käynnistää Claude-ajon (ROUTINE_TOKEN).' : 'ROUTINE_TOKEN puuttuu: Claude-ajo pitää käynnistää käsin.');
-    if (!video) console.warn('ffmpeg puuttuu: videomainoksia ei tehdä.');
     if (!dalton) console.warn('DALTON_URL puuttuu: kampanjat tehdään ilman sivutarkastusta.');
+    if (!drive) console.warn('GOOGLE_CLIENT_ID puuttuu: brändin nimellä tehtävät kampanjat ja kuvien lataus eivät ole käytössä.');
   });
 }
 
