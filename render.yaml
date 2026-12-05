@@ -22,6 +22,9 @@ services:
       # Claude-ajon API-käynnistimen avain (ks. CLAUDE_AJO.md).
       - key: ROUTINE_TOKEN
         sync: false
+      # Sivuston salasana (suositeltava, varsinkin Drive-yhteyden kanssa).
+      - key: SITE_PASSWORD
+        sync: false
       # Valinnainen: Google OAuth -asiakas Drive-yhteydelle (brändikansiot ja kuvien lataus).
       - key: GOOGLE_CLIENT_ID
         sync: false

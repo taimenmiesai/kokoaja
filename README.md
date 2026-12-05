@@ -80,6 +80,7 @@ Drive-kuvat näytetään ja renderöidään kokoajan kautta allekirjoitetuilla o
 | `DALTON_PASSWORD` | ei | Sivutarkastajan salasana |
 | `ROUTINE_TOKEN` | ei | Claude-ajon API-käynnistimen avain. Jonotilassa uusi kampanja käynnistää ajon, ks. [CLAUDE_AJO.md](CLAUDE_AJO.md). |
 | `CLAUDE_MODEL` | ei | Oletus `claude-opus-5-5` |
+| `SITE_PASSWORD` | suositeltava | Sivuston salasana. Kirjautuminen säilyy selaimessa 30 päivää. Avoimiksi jäävät vain `/healthz`, Claude-ajon `/api/tasks` ja allekirjoitetut Drive-kuvat. Ilman muuttujaa sivusto on avoin. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | ei | Google OAuth -asiakas Drive-yhteydelle (brändin nimellä tehtävät kampanjat ja kuvien lataus), ks. yllä. |
 | `PUBLIC_URL` | ei | Palvelun julkinen osoite. Renderissä tulee automaattisesti (`RENDER_EXTERNAL_URL`). |
 | `GOOGLE_API_KEY` | ei | Google-rajapinnan avain (Drive API). Kuvapankki luetaan sillä, jos se on annettu. Ilman sitä luetaan Driven julkinen kansionäkymä. |
@@ -93,7 +94,7 @@ Drive-kuvat näytetään ja renderöidään kokoajan kautta allekirjoitetuilla o
 
 1. Luo Neonissa ilmainen projekti ja kopioi sen yhteysosoite (`postgres://…?sslmode=require`).
 2. Renderissä: **New → Blueprint**, valitse tämä repo. `render.yaml` luo palvelun `kokoaja` (Docker, ilmainen, Frankfurt).
-3. Täytä ympäristömuuttujat yllä olevan taulukon mukaan.
+4. Avaa palvelun osoite ja kirjaudu `SITE_PASSWORD`-salasanalla. Ilman muuttujaa sivusto on avoin kaikille, jotka tietävät osoitteen.
 4. Avaa palvelun osoite. Sivustolla ei ole salasanaa, joten kuka tahansa osoitteen tietävä voi käyttää sitä ja kuluttaa Claude-avaimen saldoa.
 
 Ilmaisella Renderillä palvelu nukahtaa, kun sitä ei käytetä, ja herää ensimmäisellä käynnillä noin minuutissa. Sama koskee sivutarkastajaa, joten Daltonia yritetään tarvittaessa uudelleen.

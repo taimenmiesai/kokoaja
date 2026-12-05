@@ -10,6 +10,7 @@ const { createQueueClaude } = require('./lib/queue');
 const { createPipeline } = require('./lib/pipeline');
 const { createRoutine } = require('./lib/routine');
 const { GOALS } = require('./lib/agents');
+const { createAuth } = require('./lib/auth');
 const { DriveError, brandFromUrl, MAX_UPLOAD } = require('./lib/gdrive');
 const { CHANNELS, TEMPLATES, IMAGE_SIZES, parseOptions, OptionsError, defaultSchedule, isoToHelsinki } = require('./lib/options');
 
@@ -31,7 +32,7 @@ async function checkedUrl(input, allowPrivate) {
   return url;
 }
 
-function createApp({ store, pipeline, routine = null, drive = null, allowPrivate = ALLOW_PRIVATE, info = {} }) {
+function createApp({ store, pipeline, routine = null, drive = null, auth = null, allowPrivate = ALLOW_PRIVATE, info = {} }) {
   const app = express();
   let queued = 0;
 
@@ -45,6 +46,8 @@ function createApp({ store, pipeline, routine = null, drive = null, allowPrivate
   });
 
   app.get('/healthz', (req, res) => res.type('text').send('ok'));
+  // Salasana (SITE_PASSWORD): kaikki muu paitsi avoimet reitit vaatii kirjautumisen.
+  if (auth) auth.install(app, express);
 
   app.get('/api/config', (req, res) => {
     const def = defaultSchedule();
@@ -57,6 +60,7 @@ function createApp({ store, pipeline, routine = null, drive = null, allowPrivate
       scheduleDefaults: { start: isoToHelsinki(def.start), end: isoToHelsinki(def.end), emailSendAt: isoToHelsinki(def.emailSendAt) },
       dalton: Boolean(info.dalton),
       drive: Boolean(drive),
+      login: Boolean(auth),
       claude: Boolean(info.claude),
       claudeMode: pipeline.mode || 'api',
       store: store.kind,
@@ -283,12 +287,14 @@ async function main() {
   });
   const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, allowPrivate: ALLOW_PRIVATE, drive, collectBrandProfile });
   const routine = claude.mode === 'queue' ? createRoutine() : null;
-  const app = createApp({ store, pipeline, routine, drive, info: { claude, dalton } });
+  const auth = createAuth(process.env.SITE_PASSWORD);
+  const app = createApp({ store, pipeline, routine, drive, auth, info: { claude, dalton } });
   app.listen(PORT, () => {
     console.log(`Kokoaja käynnissä portissa ${PORT}. Arkisto: ${store.kind}.`);
     if (claude.mode === 'queue') console.log('ANTHROPIC_API_KEY puuttuu: tekstit kirjoittaa ajastettu Claude-ajo (/api/tasks).');
     if (claude.mode === 'queue') console.log(routine ? 'Uusi kampanja käynnistää Claude-ajon (ROUTINE_TOKEN).' : 'ROUTINE_TOKEN puuttuu: Claude-ajo pitää käynnistää käsin.');
     if (!dalton) console.warn('DALTON_URL puuttuu: kampanjat tehdään ilman sivutarkastusta.');
+    if (!auth) console.warn('SITE_PASSWORD puuttuu: sivusto on avoin kaikille, jotka tietävät osoitteen.');
     if (!drive) console.warn('GOOGLE_CLIENT_ID puuttuu: brändin nimellä tehtävät kampanjat ja kuvien lataus eivät ole käytössä.');
   });
 }

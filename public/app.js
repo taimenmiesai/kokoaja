@@ -30,6 +30,10 @@ async function api(path, opts = {}) {
   } catch {
     body = null;
   }
+  if (res.status === 401) {
+    location.href = '/kirjaudu';
+    throw new Error('Kirjaudu sisään.');
+  }
   if (!res.ok) throw new Error((body && body.error) || `Virhe ${res.status}`);
   return body;
 }
@@ -281,6 +285,7 @@ async function showHome() {
         for (const [i, f] of chosen.entries()) {
           btn.textContent = `Ladataan kuvia ${i + 1}/${chosen.length}…`;
           const r = await fetch(`/api/drive/folders/${encodeURIComponent(folder.id)}/files?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'content-type': f.type || 'image/jpeg' }, body: f });
+          if (r.status === 401) location.href = '/kirjaudu';
           if (!r.ok) throw new Error(`${f.name}: ${((await r.json().catch(() => null)) || {}).error || 'lataus epäonnistui'}`);
         }
         payload.uploadFolder = folder.id;
@@ -308,7 +313,10 @@ async function showHome() {
   });
 
   const listCard = h('section', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Kampanjat'), h('p', { class: 'meta' }, 'Ladataan…'));
-  app.append(form, h('div', { style: 'height:20px' }), listCard);
+  const logout = config.login
+    ? h('p', { class: 'hint', style: 'text-align:right' }, h('button', { type: 'button', class: 'link', onclick: async () => { await fetch('/api/logout', { method: 'POST' }); location.href = '/kirjaudu'; } }, 'Kirjaudu ulos'))
+    : null;
+  app.append(form, h('div', { style: 'height:20px' }), listCard, logout);
   url.focus();
 
   const { campaigns } = await api('/api/campaigns');
