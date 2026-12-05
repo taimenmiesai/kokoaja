@@ -22,3 +22,6 @@ services:
       # Claude-ajon API-käynnistimen avain (ks. CLAUDE_AJO.md).
       - key: ROUTINE_TOKEN
         sync: false
+      # Valinnainen: Drive API -avain kuvapankin lukuun.
+      - key: GOOGLE_API_KEY
+        sync: false

@@ -78,6 +78,13 @@ async function showHome() {
   config = config || (await api('/api/config'));
   const url = h('input', { id: 'url', name: 'url', inputmode: 'url', autocomplete: 'url', placeholder: 'esim. yritys.fi', required: true });
   const theme = h('input', { id: 'theme', name: 'theme', maxlength: '200', placeholder: 'esim. joulun lahjaideat' });
+  // Kuvapankki: lomake muistaa edellisen arvon tässä selaimessa.
+  const bank = h('input', { id: 'imageBank', name: 'imageBank', type: 'url', inputmode: 'url', placeholder: 'https://drive.google.com/drive/folders/…', autocomplete: 'off' });
+  try {
+    bank.value = localStorage.getItem('kokoaja.imageBank') || '';
+  } catch {
+    // localStorage ei käytössä
+  }
   const goal = h('select', { id: 'goal', name: 'goal' }, config.goals.map((g) => h('option', { value: g.key }, g.label)));
   const err = h('p', { class: 'error', role: 'alert', hidden: true });
   const btn = h('button', { class: 'primary', type: 'submit' }, 'Luo kampanja');
@@ -114,7 +121,7 @@ async function showHome() {
     { class: 'stack' },
     h('div', { class: 'checks' }, vSizeBoxes.map((b, i) => checkLabel(b, config.videoSizes[i].label))),
     h('div', { class: 'checks', role: 'radiogroup', 'aria-label': 'Videoiden määrä' }, perRadios.map((r, i) => checkLabel(r, config.videoPer[i].label))),
-    h('p', { class: 'hint' }, '10 sekuntia, ilman ääntä. Tekstit ja kuvat mainoksista, kuvat sivustolta. Yksi video vie noin puoli minuuttia.')
+    h('p', { class: 'hint' }, '10 sekuntia, ilman ääntä. Tekstit ja kuvat mainoksista, kuvat sivustolta tai kuvapankista. Yksi video vie noin puoli minuuttia.')
   );
   const videoSet = h(
     'fieldset',
@@ -155,6 +162,13 @@ async function showHome() {
       h('div', {}, h('label', { for: 'goal' }, 'Tavoite'), goal)
     ),
     h(
+      'div',
+      {},
+      h('label', { for: 'imageBank' }, 'Kuvapankin osoite ', h('span', { class: 'hint' }, '(valinnainen, Google Drive -kansio)')),
+      bank,
+      h('p', { class: 'hint' }, 'Jos annat kansion, mainosten kuvat haetaan siitä eikä sivustolta. Kuvat valitaan teeman mukaan alikansioiden ja tiedostojen nimistä. Kansio pitää jakaa "Kaikki, joilla on linkki" -oikeudella.')
+    ),
+    h(
       'fieldset',
       { class: 'checks' },
       h('legend', {}, 'Kanavat'),
@@ -183,6 +197,7 @@ async function showHome() {
     h('div', { class: 'actions' }, btn)
   );
   url.addEventListener('input', () => (err.hidden = true));
+  bank.addEventListener('input', () => (err.hidden = true));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const channels = chBoxes.filter((b) => b.checked).map((b) => b.value);
@@ -195,7 +210,12 @@ async function showHome() {
     btn.disabled = true;
     btn.textContent = 'Käynnistetään…';
     try {
-      const payload = { url: url.value, theme: theme.value, goal: goal.value, channels, start: start.value, end: end.value };
+      const payload = { url: url.value, theme: theme.value, goal: goal.value, channels, start: start.value, end: end.value, imageBank: bank.value.trim() };
+      try {
+        localStorage.setItem('kokoaja.imageBank', payload.imageBank);
+      } catch {
+        // localStorage ei käytössä
+      }
       if (channels.includes('uutiskirje')) {
         payload.emailSendAt = send.value;
         payload.templates = tplBoxes.filter((b) => b.checked).map((b) => b.value);
@@ -262,7 +282,7 @@ async function showCampaign(id, tab) {
   app.append(
     h('p', {}, h('a', { href: '#/' }, '← Kaikki kampanjat')),
     h('h1', {}, c.title || c.url),
-    h('p', { class: 'meta' }, [c.url, c.theme && `teema: ${c.theme}`, config && (config.goals.find((g) => g.key === c.goal) || {}).label, fmtDate(c.createdAt)].filter(Boolean).join(' · ')),
+    h('p', { class: 'meta' }, [c.url, c.theme && `teema: ${c.theme}`, c.imageBank && 'kuvat kuvapankista', config && (config.goals.find((g) => g.key === c.goal) || {}).label, fmtDate(c.createdAt)].filter(Boolean).join(' · ')),
     h('p', { class: 'meta' }, [`Kanavat: ${channelsOf(c).map(channelLabel).join(', ')}`, c.schedule && `Kampanja-aika: ${scheduleText(c.schedule)}`].filter(Boolean).join(' · ')),
     h(
       'div',
@@ -610,6 +630,7 @@ function viewChecks(c) {
   const k = c.checks || {};
   const out = [h('p', { class: 'meta' }, 'Koneelliset tarkistukset, agenttien oma tarkistuslista (laki, Metan ja Googlen käytännöt, SEO/GEO, uutiskirje) ja John Daltonin sivutarkastus.')];
   if (k.schedule && k.schedule.length) out.push(h('h2', {}, 'Aikataulu'), checkTable(k.schedule));
+  if (k.imageBank && k.imageBank.length) out.push(h('h2', {}, 'Kuvapankki'), checkTable(k.imageBank));
   for (const a of k.meta || []) out.push(h('h2', {}, `Meta: ${a.adId}`), checkTable(a.items));
   if (k.metaAi && k.metaAi.length) out.push(h('h2', {}, 'Meta: Zuckerbergin tarkistuslista'), checkTable(k.metaAi));
   if (k.google && k.google.length) out.push(h('h2', {}, 'Google Ads'), checkTable(k.google));

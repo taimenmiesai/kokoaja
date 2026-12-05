@@ -31,6 +31,15 @@ Mitään ei julkaista Metaan, Googleen, Custobariin eikä Brevoon. Kaikki materi
 
 Kampanjat ajetaan yksi kerrallaan, ja jonossa voi olla enintään kolme.
 
+## Kuvapankki
+
+Lomakkeelle voi antaa valinnaisen Google Drive -kansion. Silloin mainosten, uutiskirjeen ja videon kuvat haetaan kansiosta eikä sivustolta (teksti, värit ja logo tulevat yhä sivustolta).
+
+- Kansio pitää jakaa **"Kaikki, joilla on linkki: katselija"**.
+- Kuvat valitaan teeman mukaan: teeman sanoja haetaan alikansioiden ja tiedostojen nimistä (esim. teema "joulu" löytää kansion `Joulu/` ja tiedoston `joululahjat_lohi.jpg`). Ilman teemaa käytetään kaikkia kuvia. Alikansioita luetaan kolme tasoa.
+- Jos teemaan sopivia kuvia on alle kolme tai kansiota ei voi lukea, kuvia täydennetään sivuston kuvilla, ja Tarkistuksiin tulee varoitus.
+- Lomake muistaa edellisen kuvapankin samassa selaimessa.
+
 ## Ympäristömuuttujat
 
 | Muuttuja | Pakollinen | Mitä |
@@ -41,6 +50,7 @@ Kampanjat ajetaan yksi kerrallaan, ja jonossa voi olla enintään kolme.
 | `DALTON_PASSWORD` | ei | Sivutarkastajan salasana |
 | `ROUTINE_TOKEN` | ei | Claude-ajon API-käynnistimen avain. Jonotilassa uusi kampanja käynnistää ajon, ks. [CLAUDE_AJO.md](CLAUDE_AJO.md). |
 | `CLAUDE_MODEL` | ei | Oletus `claude-opus-5-5` |
+| `GOOGLE_API_KEY` | ei | Google-rajapinnan avain (Drive API). Kuvapankki luetaan sillä, jos se on annettu. Ilman sitä luetaan Driven julkinen kansionäkymä. |
 
 ## Kaksi tapaa kirjoittaa tekstit
 
