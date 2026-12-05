@@ -211,6 +211,11 @@ test('brändiprofiili Drivesta: taulukko, raportti, värit, logo ja kuvat', asyn
   const withLanding = await collectBrandProfile(drive, 'Puuverstas Oy', { landingUrl: 'https://kampanja.example/kesa' });
   assert.equal(withLanding.url, 'https://kampanja.example/kesa');
   await assert.rejects(collectBrandProfile(drive, 'Eiolemassa'), /ei löytynyt brändikansiota/);
+
+  // Kokoajan omat kampanjakansiot eivät kelpaa brändikansioksi.
+  const camp = await drive.campaignFolder({ brand: 'Happy Angler', theme: 'kesä' });
+  assert.match(camp.name, /^Happy Angler - kesä - /);
+  await assert.rejects(collectBrandProfile(drive, 'Happy Angler'), /ei löytynyt brändikansiota nimellä "Happy Angler"/);
 });
 
 test('brändikampanja ilman sivuston osoitetta vaatii kohdelinkin', async (t) => {
