@@ -26,12 +26,12 @@ Mitään ei julkaista Metaan, Googleen, Custobariin eikä Brevoon. Kaikki materi
 
 ## Miten kampanja syntyy
 
-1. Sivuston profiili: teksti, kuvat, logo, värit ja fontit luetaan selaimella. Mainokset ja kirje käyttävät sivuston omaa ilmettä ja omia kuvia (ei tekoälykuvia).
-2. Dalton tarkastaa sivun samaan aikaan. Jos Dalton ei vastaa, kampanja jatkuu ilman tarkastusta.
-3. Strategia: pääviesti, kulmat, hakusanat, laskeutumissivut, aikataulu ja mittarit.
-4. Zuckerberg: kampanja, mainosryhmät ja enintään kolme mainosta kolmessa koossa. Mukana API-esikatselu (tila PAUSED), jota ei lähetetä minnekään.
-5. Larry: hakusanamainonta ja Display, API-esikatselu (tila PAUSED).
-6. Stefu: uutiskirje Custobarin moduulirakenteella (`--weblink--`, `--unsubscribe_link--`, `CUSTOBAR_`-paikkamerkit) ja/tai Brevo-pohjalla.
+1. Kampanjarunko: pääviesti, kulmat, hakusanat, laskeutumissivut, aikataulu ja mittarit. Sivu luetaan taustalla rungon pohjaksi. Kampanja pysähtyy: **Luo uusi** kirjoittaa rungon uudelleen (voit kertoa, mitä muutetaan), **Jatka** vie eteenpäin.
+2. Sivuprofiili: näet, mitä sivulta kerättiin (perustiedot, otsikot, valikon linkit, logo, värit, fontit ja kuvat lähteineen). Poista ruksi kuvista, joita ei saa käyttää, ja paina **Hyväksy ja jatka**. **Hylkää** pysäyttää kampanjan. Mainokset ja kirje käyttävät sivuston omaa ilmettä ja omia kuvia (ei tekoälykuvia).
+3. Zuckerberg: kampanja, mainosryhmät ja enintään kolme mainosta kolmessa koossa. Mukana API-esikatselu (tila PAUSED), jota ei lähetetä minnekään.
+4. Larry: hakusanamainonta ja Display, API-esikatselu (tila PAUSED).
+5. Stefu: uutiskirje Custobarin moduulirakenteella (`--weblink--`, `--unsubscribe_link--`, `CUSTOBAR_`-paikkamerkit) ja/tai Brevo-pohjalla.
+6. John Dalton tarkastaa sivun viimeisenä. Havainnot näkyvät Tarkistukset-välilehdellä. Jos Dalton ei vastaa, kampanja valmistuu ilman tarkastusta.
 7. Koneelliset tarkistukset: pituudet, Googlen merkkirajat, hakusanat, UTM-seuranta, kohdesivut, alt-tekstit, linkit ja kirjeen koko.
 
 Kampanjat ajetaan yksi kerrallaan, ja jonossa voi olla enintään kolme.
@@ -88,7 +88,7 @@ Drive-kuvat näytetään ja renderöidään kokoajan kautta allekirjoitetuilla o
 ## Kaksi tapaa kirjoittaa tekstit
 
 - **API-avaimella**: kampanja valmistuu napin painalluksesta muutamassa minuutissa.
-- **Ilman API-avainta (Claude-ajo)**: sivu hakee profiilin ja sivutarkastuksen heti, ja tekstitehtävät jäävät jonoon. Ajastettu Claude Code -tehtävä käy kerran tunnissa, kirjoittaa tekstit Claude-tilauksella ja palauttaa ne, minkä jälkeen sivu tekee kuvat ja kirjeen. Ohje: [CLAUDE_AJO.md](CLAUDE_AJO.md).
+- **Ilman API-avainta (Claude-ajo)**: sivu lukee sivun heti, ja tekstitehtävät jäävät jonoon. Claude Code -tehtävä käynnistyy uudesta kampanjasta sekä Luo uusi- ja Hyväksy-painikkeista, kirjoittaa tekstit Claude-tilauksella ja palauttaa ne, minkä jälkeen sivu tekee kuvat ja kirjeen. Ohje: [CLAUDE_AJO.md](CLAUDE_AJO.md).
 
 ## Käyttöönotto Renderissä
 

@@ -131,7 +131,7 @@ test('Drive-rajapinta (GOOGLE_API_KEY): kuvat ja koot mimetyypin mukaan', async 
 test('kampanja käyttää kuvapankin kuvia mainoksissa ja kertoo sen tarkistuksissa', { timeout: 60_000 }, async (t) => {
   const { FileStore } = require('../lib/store');
   const { createPipeline } = require('../lib/pipeline');
-  const { fakeClaude } = require('./helpers');
+  const { fakeClaude, approveAll } = require('./helpers');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kokoaja-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const store = new FileStore(dir);
@@ -162,7 +162,7 @@ test('kampanja käyttää kuvapankin kuvia mainoksissa ja kertoo sen tarkistuksi
     imageBankFetch: fakeDrive(DRIVE).fetch,
     imageBankApiKey: '',
   });
-  const c = await (await pipeline.start({ url, theme: 'joulu', goal: 'liikenne', channels: ['facebook'], imageBank: BANK })).done;
+  const c = await approveAll(pipeline, pipeline.start({ url, theme: 'joulu', goal: 'liikenne', channels: ['facebook'], imageBank: BANK }));
   assert.equal(c.status, 'done', c.error);
   assert.equal(c.imageBank, BANK);
   assert.ok(c.profile.images.every((i) => i.source === 'kuvapankki'));

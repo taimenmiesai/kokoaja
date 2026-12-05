@@ -13,7 +13,7 @@ const { createDrive, campaignFolderName, brandFromUrl } = require('../lib/gdrive
 const { collectBrandProfile, colorsFromSheet, siteFromText } = require('../lib/brand');
 const { createPipeline } = require('../lib/pipeline');
 const { createApp } = require('../server');
-const { fakeClaude } = require('./helpers');
+const { fakeClaude, approveAll } = require('./helpers');
 
 const FOLDER = 'application/vnd.google-apps.folder';
 const SHEET = 'application/vnd.google-apps.spreadsheet';
@@ -247,9 +247,9 @@ test('kampanja brändin nimellä: Drive-tiedot, kohdelinkki ja ladatut kuvat', {
     drive,
     collectBrandProfile,
   });
-  const c = await (
-    await pipeline.start({ brand: 'Puuverstas', landingUrl: landing, uploadFolder: { id: folder.id, name: folder.name, path: folder.path }, theme: 'Kesä', goal: 'liikenne', channels: ['facebook', 'uutiskirje'] })
-  ).done;
+  const c = await approveAll(
+    pipeline, pipeline.start({ brand: 'Puuverstas', landingUrl: landing, uploadFolder: { id: folder.id, name: folder.name, path: folder.path }, theme: 'Kesä', goal: 'liikenne', channels: ['facebook', 'uutiskirje'] })
+  );
   assert.equal(c.status, 'done', c.error);
   assert.equal(c.url, landing);
   assert.equal(c.brand, 'Puuverstas');

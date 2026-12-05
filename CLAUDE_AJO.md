@@ -2,7 +2,7 @@
 
 Kun palvelimella ei ole `ANTHROPIC_API_KEY`-muuttujaa, kokoaja jättää kampanjan tekstitehtävät jonoon. Claude Code -tehtävä "Kokoajan Claude-ajo" hakee ne, kirjoittaa vastaukset Claude-tilauksella ja palauttaa ne. Sivu tekee sen jälkeen kuvat, uutiskirjeen ja tarkistukset itse.
 
-Yhdessä kampanjassa on enintään neljä tehtävää peräkkäin: `strategia`, `zuckerberg`, `larry` ja `stefu`. Valitsematta jätettyjen kanavien tehtäviä ei tule. Seuraava tehtävä ilmestyy vasta, kun edellinen on käsitelty ja kuvat tehty, yleensä alle kahdessa minuutissa.
+Yhdessä kampanjassa on enintään neljä tehtävää peräkkäin: `strategia`, `zuckerberg`, `larry` ja `stefu`. Valitsematta jätettyjen kanavien tehtäviä ei tule. Seuraava tehtävä ilmestyy vasta, kun edellinen on käsitelty ja kuvat tehty, yleensä alle kahdessa minuutissa. Rungon jälkeen kampanja pysähtyy käyttäjän hyväksyntään (runko ja sivuprofiili). Luo uusi tuo uuden `strategia`-tehtävän, ja sivuprofiilin hyväksyntä tuo seuraavat tehtävät. Molemmat käynnistävät ajon uudelleen, jos se ei ole käynnissä.
 
 ## Käynnistys uudesta kampanjasta
 
@@ -32,7 +32,7 @@ Olet kokoajan Claude-ajo. Kirjoitat kokoajan jonossa olevat kampanjatekstit. Äl
 
 Aja komennot repon juurihakemistossa täsmälleen tässä muodossa:
 1. Hae tehtävä: scripts/claude-ajo.sh hae 120
-   Ilmainen palvelu voi herätä noin minuutissa ja ensimmäinen tehtävä ilmestyä vasta sivun tarkastuksen jälkeen; skripti yrittää itse kolmesti.
+   Ilmainen palvelu voi herätä noin minuutissa ja ensimmäinen tehtävä ilmestyä vasta, kun sivu on luettu; skripti yrittää itse kolmesti.
    Jos tulos on EI TEHTÄVIÄ, lopeta ja kerro, ettei jonossa ollut tehtäviä.
 2. Lue kokonaan /tmp/claude-ajo/system.txt, /tmp/claude-ajo/prompt.txt ja /tmp/claude-ajo/schema.json.
 3. Toimi system.txt:n roolissa ja sääntöjen mukaan, ja tee prompt.txt:n pyytämä sisältö suomeksi. Kirjoita vastaus JSON-oliona, joka täsmää schema.json-skeemaan (kaikki pakolliset kentät, oikeat tyypit, ei ylimääräisiä kenttiä). Tee se yhtä huolellisesti kuin jos vastaisit suoraan käyttäjälle.

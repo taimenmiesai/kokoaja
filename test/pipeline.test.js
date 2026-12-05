@@ -13,7 +13,7 @@ const { createPipeline } = require('../lib/pipeline');
 const { collectProfile } = require('../lib/profile');
 const { renderCreative, renderEmail } = require('../lib/render');
 const { closeBrowser } = require('../lib/browser');
-const { serveSite, fakeClaude } = require('./helpers');
+const { serveSite, fakeClaude, approveAll } = require('./helpers');
 
 test('kampanja syntyy osoitteesta: profiili, Dalton, strategia, Meta ja uutiskirje', { timeout: 180_000 }, async (t) => {
   const { server, url } = await serveSite();
@@ -32,12 +32,13 @@ test('kampanja syntyy osoitteesta: profiili, Dalton, strategia, Meta ja uutiskir
     reportUrl: (id) => `https://dalton.test/?id=${id}`,
   };
   const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, allowPrivate: true });
-  const { campaign, done } = await pipeline.start({ url, theme: 'tammipöydät', goal: 'liikenne' });
+  const started = pipeline.start({ url, theme: 'tammipöydät', goal: 'liikenne' });
+  const { campaign } = await started;
   assert.equal((await store.get(campaign.id)).status, 'running');
-  const c = await done;
+  const c = await approveAll(pipeline, started);
 
   assert.equal(c.status, 'done', c.error);
-  assert.deepEqual(Object.values(c.steps).map((s) => s.status), ['done', 'done', 'done', 'done', 'skipped', 'done'], 'Larry ohitetaan, kun sitä ei valittu');
+  assert.deepEqual(Object.values(c.steps).map((s) => s.status), ['done', 'done', 'done', 'skipped', 'done', 'done'], 'järjestys: runko, profiili, Zuckerberg, Larry (ohitettu), Stefu, Dalton');
   assert.equal(claude.calls.length, 3);
 
   // Sivuprofiili ja ilme
@@ -89,13 +90,55 @@ test('ilman Daltonia kampanja tehdään silti, ilman Claudea ei', { timeout: 120
   const fakeRender = async () => Buffer.from('png');
   const fakeEmail = async () => ({ desktop: Buffer.from('a'), mobile: Buffer.from('b') });
   const p1 = createPipeline({ store, claude: fakeClaude(url.slice(0, -1)), dalton: null, collectProfile, renderCreative: fakeRender, renderEmail: fakeEmail, allowPrivate: true });
-  const c1 = await (await p1.start({ url, goal: 'liidit' })).done;
+  const c1 = await approveAll(p1, p1.start({ url, goal: 'liidit' }));
   assert.equal(c1.status, 'done', c1.error);
   assert.equal(c1.steps.dalton.status, 'skipped');
   assert.equal(c1.dalton, null);
 
+  // Pysähdykset: runko odottaa valintaa, sitten sivuprofiili. Kuvia voi poistaa, Hylkää pysäyttää.
+  const claude3 = fakeClaude(url.slice(0, -1));
+  const p3 = createPipeline({ store, claude: claude3, dalton: { analyze: async () => assert.fail('Dalton vasta lopuksi') }, collectProfile, renderCreative: fakeRender, renderEmail: fakeEmail, allowPrivate: true });
+  let c3 = await (await p3.start({ url, goal: 'liikenne', channels: ['facebook'] })).done;
+  assert.equal(c3.status, 'review');
+  assert.equal(c3.review, 'strategia');
+  assert.equal(c3.steps.strategia.status, 'review');
+  assert.equal(c3.steps.profiili.status, 'pending');
+  assert.equal(c3.steps.dalton.status, 'pending');
+  assert.equal(claude3.calls.length, 1);
+  assert.doesNotMatch(claude3.prompts[0], /sivutarkastus/i, 'runko ei enää käytä sivutarkastusta');
+  assert.equal((await p3.review(c3.id, { step: 'profiili', action: 'hyvaksy' })).status, 409, 'väärä vaihe');
+  assert.equal((await p3.review(c3.id, { step: 'strategia', action: 'hylkaa' })).status, 400);
+  let r = await p3.review(c3.id, { step: 'strategia', action: 'uusi', note: 'Lyhyempi ydinviesti' });
+  assert.equal((await p3.review(c3.id, { step: 'strategia', action: 'jatka' })).status, 409, 'tuplaklikkaus');
+  c3 = await r.done;
+  assert.equal(c3.review, 'strategia');
+  assert.equal(claude3.calls.length, 2);
+  assert.match(claude3.prompts[1], /Toive: Lyhyempi ydinviesti/);
+  c3 = await (await p3.review(c3.id, { step: 'strategia', action: 'jatka' })).done;
+  assert.equal(c3.review, 'profiili');
+  assert.equal(c3.steps.strategia.status, 'done');
+  assert.equal(c3.steps.profiili.status, 'review');
+  assert.equal(c3.profile.images.length, 2);
+  const drop = c3.profile.images[0].src;
+  c3 = await (await p3.review(c3.id, { step: 'profiili', action: 'hyvaksy', exclude: [drop] })).done;
+  assert.equal(c3.status, 'done', c3.error);
+  assert.deepEqual(c3.profile.images.map((i) => i.src).includes(drop), false);
+  assert.ok(c3.meta.ads.every((a) => a.imageUrl !== drop), 'poistettua kuvaa ei käytetä');
+  assert.equal(c3.steps.dalton.status, 'failed', 'Dalton ajetaan viimeisenä');
+  assert.equal(c3.steps.zuckerberg.status, 'done');
+
+  const c4 = await (await p3.start({ url, goal: 'liikenne', channels: ['facebook'] })).done;
+  await (await p3.review(c4.id, { step: 'strategia', action: 'jatka' })).done;
+  r = await p3.review(c4.id, { step: 'profiili', action: 'hylkaa' });
+  const stopped = await r.done;
+  assert.equal(stopped.status, 'stopped');
+  assert.equal(stopped.steps.zuckerberg.status, 'skipped');
+  assert.equal(stopped.steps.dalton.status, 'skipped');
+  assert.equal(stopped.profileData, undefined);
+  assert.equal((await store.get(c4.id)).status, 'stopped');
+
   const p2 = createPipeline({ store, claude: null, dalton: null, collectProfile, renderCreative: fakeRender, renderEmail: fakeEmail, allowPrivate: true, log: { error() {} } });
-  const c2 = await (await p2.start({ url, goal: 'liikenne' })).done;
+  const c2 = await approveAll(p2, p2.start({ url, goal: 'liikenne' }));
   assert.equal(c2.status, 'failed');
   assert.match(c2.error, /ANTHROPIC_API_KEY/);
 
@@ -103,7 +146,7 @@ test('ilman Daltonia kampanja tehdään silti, ilman Claudea ei', { timeout: 120
   await store.save({ ...c2, id: 'keskenerainen1', status: 'running', steps: { a: { status: 'running' } } });
   await new FileStore(dir).init();
   assert.equal((await store.get('keskenerainen1')).status, 'failed');
-  assert.equal((await store.list()).length, 3);
+  assert.equal((await store.list()).length, 5);
 });
 
 test('jonotila: Claude-ajo hakee tehtävät rajapinnasta ja kampanja valmistuu', { timeout: 180_000 }, async (t) => {
@@ -124,14 +167,26 @@ test('jonotila: Claude-ajo hakee tehtävät rajapinnasta ja kampanja valmistuu',
   const { campaign, done } = await pipeline.start({ url, theme: '', goal: 'liikenne' });
   let c = await done;
   assert.equal(c.status, 'waiting');
-  assert.equal(c.steps.profiili.status, 'done');
+  assert.equal(c.steps.profiili.status, 'pending', 'sivu on luettu, mutta hyväksyntä tulee rungon jälkeen');
   assert.equal(c.steps.strategia.status, 'waiting');
 
   const keys = [];
+  let redone = false;
   for (;;) {
+    if (c.status === 'review') {
+      // Ensimmäisellä kerralla runko tehdään uudelleen: Claude-ajo saa uuden tehtävän.
+      const choice = c.review === 'profiili' ? { step: 'profiili', action: 'hyvaksy' } : redone ? { step: 'strategia', action: 'jatka' } : { step: 'strategia', action: 'uusi', note: 'Painota kesää' };
+      if (choice.action === 'uusi') redone = true;
+      const r = await pipeline.review(c.id, choice);
+      assert.ok(r.ok, r.error);
+      assert.equal(r.needsClaude, choice.action !== 'jatka');
+      c = await r.done;
+      continue;
+    }
     const task = await pipeline.nextTask();
     if (!task) break;
     keys.push(task.key);
+    if (keys.length === 2) assert.match(task.prompt, /<edellinen-runko>[\s\S]*Toive: Painota kesää/);
     assert.equal(task.campaign.id, campaign.id);
     assert.equal(task.schema.type, 'object');
     const bad = await pipeline.answerTask(task.id, { väärä: true });
@@ -143,7 +198,8 @@ test('jonotila: Claude-ajo hakee tehtävät rajapinnasta ja kampanja valmistuu',
     assert.equal((await pipeline.answerTask(task.id, output)).status, 409, 'samaan tehtävään ei vastata kahdesti');
     c = await ok.done;
   }
-  assert.deepEqual(keys, ['strategia', 'zuckerberg', 'stefu']);
+  assert.deepEqual(keys, ['strategia', 'strategia', 'zuckerberg', 'stefu']);
+  assert.equal(c.strategyRounds, 1);
   assert.equal(c.status, 'done', c.error);
   assert.equal(c.tasks, undefined);
   assert.equal(c.profileData, undefined);
@@ -170,7 +226,7 @@ test('kanavavalinta ja aikataulu: vain valitut kanavat tehdään', { timeout: 12
   const claude = fakeClaude(url.slice(0, -1));
   const pipeline = createPipeline({ store, claude, dalton: null, collectProfile, renderCreative: fakeRender, renderEmail: fakeEmail, allowPrivate: true });
   const schedule = { start: '2030-03-02T07:00:00.000Z', end: '2030-03-16T07:00:00.000Z', emailSendAt: null };
-  const c = await (await pipeline.start({ url, goal: 'liikenne', channels: ['facebook'], schedule })).done;
+  const c = await approveAll(pipeline, pipeline.start({ url, goal: 'liikenne', channels: ['facebook'], schedule }));
 
   assert.equal(c.status, 'done', c.error);
   assert.deepEqual(c.channels, ['facebook']);
@@ -197,7 +253,7 @@ test('kanavavalinta ja aikataulu: vain valitut kanavat tehdään', { timeout: 12
 
   // Pelkkä uutiskirje: Zuckerberg ohitetaan, kirje saa lähetysajan.
   rendered.length = 0;
-  const c2 = await (await pipeline.start({ url, goal: 'liikenne', channels: ['uutiskirje'], schedule: { ...schedule, emailSendAt: '2030-03-03T08:00:00.000Z' } })).done;
+  const c2 = await approveAll(pipeline, pipeline.start({ url, goal: 'liikenne', channels: ['uutiskirje'], schedule: { ...schedule, emailSendAt: '2030-03-03T08:00:00.000Z' } }));
   assert.equal(c2.status, 'done', c2.error);
   assert.equal(c2.steps.zuckerberg.status, 'skipped');
   assert.equal(c2.meta, undefined);
@@ -226,8 +282,8 @@ test('kaikki kanavat: Larry, molemmat kirjepohjat ja kuvakoot', { timeout: 120_0
   const claude = fakeClaude(origin);
   const pipeline = createPipeline({ store, claude, dalton: null, collectProfile, renderCreative: fakeRender, renderEmail: fakeEmail, allowPrivate: true });
   const schedule = { start: '2030-03-02T07:00:00.000Z', end: '2030-03-16T07:00:00.000Z', emailSendAt: '2030-03-03T08:00:00.000Z' };
-  const c = await (
-    await pipeline.start({
+  const c = await approveAll(
+    pipeline, pipeline.start({
       url,
       goal: 'liikenne',
       channels: ['facebook', 'instagram', 'google_haku', 'google_display', 'uutiskirje'],
@@ -235,7 +291,7 @@ test('kaikki kanavat: Larry, molemmat kirjepohjat ja kuvakoot', { timeout: 120_0
       templates: ['custobar', 'brevo'],
       schedule,
     })
-  ).done;
+  );
 
   assert.equal(c.status, 'done', c.error);
   assert.ok(Object.entries(c.steps).every(([k, s]) => s.status === (k === 'dalton' ? 'skipped' : 'done')), JSON.stringify(c.steps));
@@ -267,7 +323,7 @@ test('kaikki kanavat: Larry, molemmat kirjepohjat ja kuvakoot', { timeout: 120_0
   assert.deepEqual(c.checks.emailBrevo.filter((i) => i.status === 'bad' && !/https/.test(i.check)), [], 'testisivu on http, muut tarkistukset läpi');
 
   // Pelkkä Brevo
-  const c2 = await (await pipeline.start({ url, goal: 'liikenne', channels: ['uutiskirje'], templates: ['brevo'], schedule })).done;
+  const c2 = await approveAll(pipeline, pipeline.start({ url, goal: 'liikenne', channels: ['uutiskirje'], templates: ['brevo'], schedule }));
   assert.equal(c2.status, 'done', c2.error);
   assert.equal(c2.email.assets, undefined);
   assert.ok(c2.email.brevo);

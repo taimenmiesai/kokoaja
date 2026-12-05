@@ -148,6 +148,17 @@ function createApp({ store, pipeline, routine = null, drive = null, auth = null,
     res.json({ ok: true });
   });
 
+  // Käyttäjän valinta pysähdyksessä: kampanjarunko (uusi/jatka) ja sivuprofiili (hyvaksy/hylkaa).
+  app.post('/api/campaigns/:id/review', async (req, res) => {
+    const b = req.body || {};
+    const r = await pipeline.review(req.params.id, { step: String(b.step || ''), action: String(b.action || ''), note: String(b.note || ''), exclude: Array.isArray(b.exclude) ? b.exclude.slice(0, 50).map(String) : [] });
+    if (!r.ok) return res.status(r.status).json({ error: r.error });
+    r.done.catch((err) => console.error('Kampanjan jatkaminen epäonnistui:', err));
+    // Jonotilassa seuraavat tekstit kirjoittaa Claude-ajo, ellei se ole jo käynnissä.
+    if (r.needsClaude && routine && pipeline.mode === 'queue') routine.fire(`Kampanja ${req.params.id}: ${b.action === 'uusi' ? 'uusi runko' : 'sivuprofiili hyväksytty'}`);
+    res.json({ ok: true });
+  });
+
   app.get('/api/campaigns', async (req, res) => {
     res.json({ campaigns: await store.list(200) });
   });

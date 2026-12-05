@@ -143,3 +143,17 @@ details summary { cursor: pointer; font-weight: 600; }
 
 ul.plain { margin: 4px 0 0; padding-left: 18px; }
 ul.plain li { margin: 2px 0; overflow-wrap: anywhere; }
+
+/* Hyväksynnät: kampanjarunko ja sivuprofiili */
+.s-review { color: var(--accent-text); background: var(--accent); }
+.s-stopped { color: var(--muted); background: var(--code); }
+.review-bar { margin: 16px 0 8px; border-color: var(--accent); }
+.review-bar textarea { margin-top: 6px; }
+.profile-logo { max-height: 64px; max-width: 240px; margin-top: 6px; }
+.profile-images { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.profile-images figure, .profile-images .pick { margin: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+.profile-images img { width: 100%; height: 140px; object-fit: cover; border-radius: 6px; background: var(--code); }
+.profile-images .pick { cursor: pointer; }
+.profile-images .pick:has(input:not(:checked)) img { opacity: .35; }
+.profile-images input[type=checkbox] { width: auto; margin: 0 4px 0 0; vertical-align: middle; }
+.error:empty { display: none; }
