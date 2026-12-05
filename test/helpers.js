@@ -41,7 +41,6 @@ function fakeClaude(origin) {
       ],
       timeline: [{ phase: 'Aloitus', timing: 'Viikko 1', channels: ['Meta', 'Custobar'], what: 'Mainokset ja kirje' }],
       kpis: [{ metric: 'Laskeutumissivun katselut', target: '+20 %', why: 'Tavoite on liikenne.' }],
-      landingWarnings: [],
       tone: 'Lämmin ja asiallinen',
     },
     meta: {
@@ -170,4 +169,19 @@ function fakeClaude(origin) {
   };
 }
 
-module.exports = { serveSite, fakeClaude };
+/**
+ * Odottaa kampanjan valmistumista ja hyväksyy pysähdykset kuin käyttäjä:
+ * kampanjarunko → Jatka, sivuprofiili → Hyväksy.
+ */
+async function approveAll(pipeline, started) {
+  const { done } = await started;
+  let c = await done;
+  while (c.status === 'review') {
+    const r = await pipeline.review(c.id, c.review === 'strategia' ? { step: 'strategia', action: 'jatka' } : { step: 'profiili', action: 'hyvaksy' });
+    if (!r.ok) throw new Error(r.error);
+    c = await r.done;
+  }
+  return c;
+}
+
+module.exports = { serveSite, fakeClaude, approveAll };

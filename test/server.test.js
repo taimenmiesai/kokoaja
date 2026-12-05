@@ -13,6 +13,7 @@ async function start(t, opts = {}) {
   const store = new FileStore(dir);
   await store.init();
   const started = [];
+  const reviews = [];
   const pipeline = {
     mode: opts.mode,
     nextTask: opts.mode === 'queue' ? async () => null : undefined,
@@ -23,6 +24,11 @@ async function start(t, opts = {}) {
       await store.putAsset(c.id, 'uutiskirje.html', 'text/html; charset=utf-8', Buffer.from('<h1>x</h1>'));
       return { campaign: c, done: Promise.resolve(c) };
     },
+    review: async (id, choice) => {
+      reviews.push({ id, ...choice });
+      if (choice.step !== 'strategia') return { status: 409, error: 'Kampanja ei odota tätä hyväksyntää.' };
+      return { ok: true, done: Promise.resolve({}), needsClaude: choice.action === 'uusi' };
+    },
   };
   const app = createApp({ store, pipeline, allowPrivate: true, ...opts });
   const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
@@ -32,7 +38,7 @@ async function start(t, opts = {}) {
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   const req = (p, init = {}) => fetch(base + p, { ...init, headers: { 'content-type': 'application/json', ...(init.headers || {}) } });
-  return { req, started };
+  return { req, started, reviews };
 }
 
 test('rajapinta toimii ilman kirjautumista', async (t) => {
@@ -141,4 +147,19 @@ test('kanavat ja aikataulu tarkistetaan ja välitetään kampanjalle', async (t)
   assert.equal(r.status, 202);
   assert.deepEqual(started[1].channels, ['facebook', 'instagram', 'uutiskirje']);
   assert.ok(started[1].schedule.start < started[1].schedule.end);
+});
+
+test('hyväksyntä: valinta välitetään ja Luo uusi käynnistää Claude-ajon', async (t) => {
+  const fired = [];
+  const routine = { fire: async (text) => { fired.push(text); }, pollStarted() {}, pollEnded() {} };
+  const { req, reviews } = await start(t, { mode: 'queue', routine });
+  let r = await req('/api/campaigns/k1/review', { method: 'POST', body: JSON.stringify({ step: 'strategia', action: 'jatka' }) });
+  assert.equal(r.status, 200);
+  assert.equal(fired.length, 0, 'Jatka ei tarvitse Claudea');
+  r = await req('/api/campaigns/k1/review', { method: 'POST', body: JSON.stringify({ step: 'strategia', action: 'uusi', note: 'Kesä' }) });
+  assert.equal(r.status, 200);
+  assert.equal(fired.length, 1);
+  assert.deepEqual(reviews[1], { id: 'k1', step: 'strategia', action: 'uusi', note: 'Kesä', exclude: [] });
+  r = await req('/api/campaigns/k1/review', { method: 'POST', body: JSON.stringify({ step: 'profiili', action: 'hyvaksy' }) });
+  assert.equal(r.status, 409);
 });

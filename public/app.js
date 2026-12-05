@@ -48,7 +48,7 @@ const channelLabel = (k) => ((config && config.channels.find((x) => x.key === k)
 const scheduleText = (sc) => (sc ? `${fmtTime(sc.start)} – ${sc.end ? fmtTime(sc.end) : 'ei loppua'}` : '');
 const fmtDate = (s) => (s ? new Date(s).toLocaleString('fi-FI', { dateStyle: 'short', timeStyle: 'short' }) : '');
 // Postgresin JSONB ei säilytä avainten järjestystä, joten vaiheet näytetään kiinteässä järjestyksessä.
-const STEP_ORDER = ['profiili', 'dalton', 'strategia', 'zuckerberg', 'larry', 'stefu', 'video'];
+const STEP_ORDER = ['strategia', 'profiili', 'zuckerberg', 'larry', 'stefu', 'dalton', 'video'];
 const FORMAT_LABEL = {
   facebook: 'Facebook 1200×628',
   facebook_square: 'Facebook 1080×1080',
@@ -73,7 +73,7 @@ const FORMAT_LABEL = {
 const WIDE = new Set(['facebook', 'display', 'instagram_landscape', 'banner_728x90', 'banner_970x250', 'banner_320x50']);
 /** Pienet bannerit näytetään omassa koossaan, ei venytettynä. */
 const NATURAL = new Set(['banner_300x250', 'banner_336x280', 'banner_300x600', 'banner_160x600', 'banner_728x90', 'banner_320x50', 'banner_970x250']);
-const STATUS = { done: 'Valmis', running: 'Käynnissä', waiting: 'Odottaa Claudea', pending: 'Odottaa', failed: 'Epäonnistui', skipped: 'Ohitettu', ok: 'OK', warn: 'Tarkista', bad: 'Korjaa' };
+const STATUS = { done: 'Valmis', running: 'Käynnissä', waiting: 'Odottaa Claudea', review: 'Odottaa hyväksyntääsi', stopped: 'Pysäytetty', pending: 'Odottaa', failed: 'Epäonnistui', skipped: 'Ohitettu', ok: 'OK', warn: 'Tarkista', bad: 'Korjaa' };
 const badge = (s) => h('span', { class: `badge s-${s}` }, s === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, STATUS[s] || s);
 
 async function copyText(text, btn) {
@@ -251,7 +251,7 @@ async function showHome() {
       )
     ),
     config.claudeMode === 'queue'
-      ? h('p', { class: 'note' }, 'Tekstit kirjoittaa Claude-ajo, joka käynnistyy uudesta kampanjasta. Sivu hakee profiilin ja sivutarkastuksen heti, ja kampanja valmistuu, kun Claude-ajo on kirjoittanut tekstit.')
+      ? h('p', { class: 'note' }, 'Tekstit kirjoittaa Claude-ajo, joka käynnistyy uudesta kampanjasta sekä rungon ja sivuprofiilin hyväksynnöistä. Kampanja valmistuu, kun Claude-ajo on kirjoittanut tekstit.')
       : null,
     !config.dalton ? h('p', { class: 'note' }, 'Sivutarkastajaa ei ole kytketty (DALTON_URL). Kampanjat tehdään ilman sivutarkastusta.') : null,
     err,
@@ -387,9 +387,17 @@ async function showCampaign(id, tab) {
     return;
   }
   if (c.status === 'waiting') {
-    app.append(h('p', { class: 'meta', style: 'margin-top:16px' }, 'Kampanja odottaa ajastettua Claude-ajoa, joka käy kerran tunnissa ja kirjoittaa kaikki tekstit kerralla. Sivu päivittyy itsestään.'));
-    pollTimer = setTimeout(() => showCampaign(id, tab), 30000);
+    app.append(h('p', { class: 'meta', style: 'margin-top:16px' }, 'Kampanja odottaa Claude-ajoa, joka kirjoittaa tekstit. Ajo käynnistyy yleensä muutamassa minuutissa. Sivu päivittyy itsestään.'));
+    pollTimer = setTimeout(() => showCampaign(id, tab), 15000);
     window.scrollTo(0, keepScroll);
+    return;
+  }
+  if (c.status === 'review' && c.review === 'strategia' && c.strategy) {
+    app.append(reviewStrategy(c));
+    return;
+  }
+  if (c.status === 'review' && c.review === 'profiili' && c.profile) {
+    app.append(reviewProfile(c));
     return;
   }
   if (!c.strategy) return;
@@ -397,6 +405,7 @@ async function showCampaign(id, tab) {
   const ch = channelsOf(c);
   const tabs = [
     ['yhteenveto', 'Yhteenveto', () => viewSummary(c)],
+    c.profile && ['profiili', c.brand ? 'Brändiprofiili' : 'Sivuprofiili', () => viewProfile(c)],
     (ch.includes('facebook') || ch.includes('instagram')) && ['meta', 'Meta', () => viewMeta(c)],
     (ch.includes('google_haku') || ch.includes('google_display')) && ['google', 'Google', () => viewGoogle(c)],
     ch.includes('uutiskirje') && ['uutiskirje', 'Uutiskirje', () => viewEmail(c)],
@@ -444,7 +453,7 @@ function viewSummary(c) {
     ),
     h('h2', {}, 'Viestikulmat'),
     h('div', { class: 'grid' }, s.angles.map((a) => h('div', { class: 'card' }, h('h3', {}, a.name), h('p', {}, a.message), h('p', { class: 'meta' }, a.why)))),
-    s.landingWarnings.length
+    (s.landingWarnings || []).length
       ? [h('h2', {}, 'Korjaa kohdesivulta ennen mainontaa'), h('div', { class: 'grid' }, s.landingWarnings.map((w) => h('div', { class: 'card' }, h('h3', {}, w.issue), h('p', {}, w.impact), h('p', { class: 'meta' }, 'Korjaus: ' + w.fix))))]
       : null,
     h('h2', {}, 'Kohdesivut'),
@@ -472,6 +481,124 @@ function viewSummary(c) {
       ),
       h('p', { class: 'meta' }, `Otsikot: ${b.fontHeading} · Leipäteksti: ${b.fontBody}`)
     ),
+  ];
+}
+
+// ---------- hyväksynnät ----------
+
+/** Lähettää valinnan ja avaa kampanjan uudelleen. */
+async function sendReview(c, body, buttons, errBox) {
+  buttons.forEach((b) => (b.disabled = true));
+  errBox.textContent = '';
+  try {
+    await api(`/api/campaigns/${encodeURIComponent(c.id)}/review`, { method: 'POST', body: JSON.stringify(body) });
+    window.scrollTo(0, 0);
+    showCampaign(c.id);
+  } catch (ex) {
+    errBox.textContent = ex.message;
+    buttons.forEach((b) => (b.disabled = false));
+  }
+}
+
+/** Vaihe 1: kampanjarunko. Luo uusi tai Jatka. */
+function reviewStrategy(c) {
+  const note = h('textarea', { id: 'redo-note', rows: '3', maxlength: '1000', placeholder: 'Esim. painota kesää, vähemmän hintapuhetta, lyhyempi ydinviesti' });
+  const err = h('p', { class: 'error', role: 'alert' });
+  const again = h('button', { type: 'button' }, 'Luo uusi');
+  const next = h('button', { type: 'button', class: 'primary' }, 'Jatka');
+  const buttons = [again, next];
+  again.onclick = () => sendReview(c, { step: 'strategia', action: 'uusi', note: note.value }, buttons, err);
+  next.onclick = () => sendReview(c, { step: 'strategia', action: 'jatka' }, buttons, err);
+  const round = (c.strategyRounds || 0) + 1;
+  return h(
+    'section',
+    { class: 'review' },
+    h(
+      'div',
+      { class: 'card stack review-bar' },
+      h('h2', { style: 'margin-top:0' }, `Vaihe 1/2: tarkista kampanjarunko${round > 1 ? ` (${round}. versio)` : ''}`),
+      h('p', {}, 'Jatka vie sivuprofiilin tarkistukseen. Luo uusi kirjoittaa rungon uudelleen. Voit kertoa, mitä haluat muuttaa.'),
+      h('div', {}, h('label', { for: 'redo-note' }, 'Mitä muutetaan? ', h('span', { class: 'hint' }, '(valinnainen, vain Luo uusi)')), note),
+      err,
+      h('div', { class: 'actions' }, next, again)
+    ),
+    viewSummary(c)
+  );
+}
+
+/** Vaihe 2: sivuprofiili. Hyväksy (kuvia voi poistaa) tai Hylkää. */
+function reviewProfile(c) {
+  const err = h('p', { class: 'error', role: 'alert' });
+  const ok = h('button', { type: 'button', class: 'primary' }, 'Hyväksy ja jatka');
+  const no = h('button', { type: 'button' }, 'Hylkää');
+  const buttons = [ok, no];
+  const boxes = [];
+  ok.onclick = () => sendReview(c, { step: 'profiili', action: 'hyvaksy', exclude: boxes.filter((b) => !b.checked).map((b) => b.value) }, buttons, err);
+  no.onclick = () => {
+    if (no.dataset.sure) return sendReview(c, { step: 'profiili', action: 'hylkaa' }, buttons, err);
+    no.dataset.sure = '1';
+    no.textContent = 'Vahvista: pysäytä kampanja';
+  };
+  return h(
+    'section',
+    { class: 'review' },
+    h(
+      'div',
+      { class: 'card stack review-bar' },
+      h('h2', { style: 'margin-top:0' }, `Vaihe 2/2: hyväksy ${c.brand ? 'brändistä' : 'sivulta'} kerätyt tiedot`),
+      h('p', {}, 'Mainokset ja uutiskirje tehdään näistä tiedoista. Poista ruksi kuvista, joita ei saa käyttää. Hylkää pysäyttää kampanjan.'),
+      err,
+      h('div', { class: 'actions' }, ok, no)
+    ),
+    viewProfile(c, boxes)
+  );
+}
+
+/** Mitä sivulta tai brändikansiosta kerättiin. boxes: kuvien valintaruudut (hyväksyntä). */
+function viewProfile(c, boxes = null) {
+  const p = c.profile || {};
+  const b = p.brand || {};
+  const imgs = p.images || [];
+  const SOURCE = { ladattu: 'ladattu', kuvapankki: 'kuvapankki', drive: 'brändikansio' };
+  const rows = [
+    ['Nimi', p.siteName || p.title],
+    ['Sivun otsikko', p.title !== p.siteName ? p.title : null],
+    ['Osoite', p.url],
+    ['Kuvaus', p.description],
+    ['Kieli', p.lang],
+  ].filter(([, v]) => v);
+  return [
+    h('h2', {}, 'Perustiedot'),
+    h('div', { class: 'card' }, h('dl', { class: 'kv' }, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))),
+    c.brandFolder
+      ? [h('h2', {}, 'Brändikansio'), h('div', { class: 'card' }, h('dl', { class: 'kv' }, h('dt', {}, 'Kansio'), h('dd', {}, c.brandFolder.name || ''), c.brandFolder.sheet ? [h('dt', {}, 'Taulukko'), h('dd', {}, c.brandFolder.sheet)] : null, (c.brandFolder.docs || []).length ? [h('dt', {}, 'Dokumentit'), h('dd', {}, c.brandFolder.docs.join(', '))] : null))]
+      : null,
+    (p.headings || []).length ? [h('h2', {}, `Otsikot (${p.headings.length})`), h('div', { class: 'card' }, list(p.headings.map((x) => (typeof x === 'string' ? x : x.text || JSON.stringify(x)))))] : null,
+    (p.nav || []).length ? [h('h2', {}, `Valikon linkit (${p.nav.length})`), h('div', { class: 'card' }, list(p.nav.map((n) => `${n.text} – ${n.href}`)))] : null,
+    h('h2', {}, 'Ilme'),
+    h(
+      'div',
+      { class: 'card stack' },
+      p.logo ? h('div', {}, h('b', {}, 'Logo'), h('div', {}, h('img', { src: p.logo, alt: 'Logo', class: 'profile-logo' }))) : h('p', { class: 'meta' }, 'Logoa ei löytynyt.'),
+      h('div', { class: 'swatches' }, [['Korostus', b.primary], ['Korostus tekstinä', b.primaryDeep], ['Tumma', b.dark], ['Vaalea', b.light], ['Teksti', b.text]].filter(([, v]) => v).map(([n, v]) => h('span', { class: 'swatch' }, h('i', { style: `background:${v}` }), `${n} ${v}`))),
+      h('p', { class: 'meta' }, `Otsikot: ${b.fontHeading || '–'} · Leipäteksti: ${b.fontBody || '–'}`)
+    ),
+    h('h2', {}, `Kuvat (${imgs.length})`),
+    imgs.length
+      ? h(
+          'div',
+          { class: 'profile-images' },
+          imgs.map((im, i) => {
+            const caption = [im.alt || 'ei alt-tekstiä', im.width && im.height ? `${im.width}×${im.height}` : null, SOURCE[im.source] || 'sivusto'].filter(Boolean).join(' · ');
+            const img = h('img', { src: im.src, alt: im.alt || '', loading: 'lazy' });
+            if (!boxes) return h('figure', { class: 'card' }, img, h('figcaption', { class: 'meta' }, caption));
+            const box = h('input', { type: 'checkbox', id: `img-${i}`, value: im.src, checked: true });
+            boxes.push(box);
+            return h('label', { class: 'card pick', for: `img-${i}` }, img, h('span', { class: 'meta' }, box, ' Käytä · ', caption));
+          })
+        )
+      : h('p', { class: 'note' }, 'Kuvia ei löytynyt. Mainoksiin tulee sivuston korostusvärin pinta.'),
+    boxes && imgs.length ? h('p', { class: 'meta' }, 'Jos poistat kaikki kuvat, mainoksiin tulee korostusvärin pinta.') : null,
   ];
 }
 
