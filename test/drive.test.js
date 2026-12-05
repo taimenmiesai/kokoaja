@@ -52,7 +52,8 @@ function fakeGoogle() {
       const p = new URLSearchParams(String(opts.body));
       if (p.get('grant_type') === 'authorization_code') {
         const idt = 'x.' + Buffer.from(JSON.stringify({ email: 'testi@example.com' })).toString('base64url') + '.y';
-        return json({ access_token: 'at1', expires_in: 3600, refresh_token: 'rt1', id_token: idt });
+        if (p.get('code') === 'ilman-drivea') return json({ access_token: 'at1', expires_in: 3600, refresh_token: 'rt1', id_token: idt, scope: 'openid https://www.googleapis.com/auth/userinfo.email' });
+        return json({ access_token: 'at1', expires_in: 3600, refresh_token: 'rt1', id_token: idt, scope: 'openid https://www.googleapis.com/auth/drive' });
       }
       if (p.get('refresh_token') === 'rt1') return json({ access_token: 'at2', expires_in: 3600 });
       return json({ error: 'invalid_grant' }, 400);
@@ -155,6 +156,8 @@ test('Drive-yhteys: kirjautuminen, väärä state ja vanhentunut avain', async (
   assert.deepEqual(await drive.status(), { configured: true, connected: true, email: 'testi@example.com' });
   assert.equal((await store.getSetting('googleDrive')).refreshToken, 'rt1');
   await assert.rejects(drive.handleCallback({ code: 'x', state: 'keksitty' }), /vanhentui/);
+  const st = new URL(drive.authUrl()).searchParams.get('state');
+  await assert.rejects(drive.handleCallback({ code: 'ilman-drivea', state: st }), /puuttuu Drive-oikeus/, 'Drive-ruksi jätetty pois');
 
   await store.setSetting('googleDrive', { refreshToken: 'vanha' });
   const fresh = createDrive({ clientId: 'cid', clientSecret: 'salaisuus', redirectUri: 'x', publicUrl: 'https://k.test', store, fetch: g.fetch });
