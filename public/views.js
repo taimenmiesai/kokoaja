@@ -238,11 +238,15 @@ async function showCampaigns(params) {
   const chosen = () => boxes.filter((b) => b.checked).map((b) => list.find((c) => c.id === b.value));
   const archBtn = h('button', { type: 'button', disabled: true }, showArchived ? 'Palauta valitut' : 'Arkistoi valitut');
   const delBtn = h('button', { type: 'button', class: 'danger', disabled: true }, 'Poista valitut');
+  // Monista luonnokseksi: yksi valittu kampanja kopioidaan muokattavaksi luonnokseksi.
+  const dupBtn = h('button', { type: 'button', disabled: true, title: 'Valitse yksi kampanja' }, 'Monista luonnokseksi');
   const confirmBar = h('div', { class: 'confirm', hidden: true, role: 'alertdialog', 'aria-labelledby': 'confirm-text' });
   const sync = () => {
     const n = chosen().length;
     archBtn.disabled = !n;
     delBtn.disabled = !n;
+    dupBtn.disabled = n !== 1;
+    dupBtn.title = n === 1 ? 'Kopioi syötteet uudeksi luonnokseksi, jota voi muokata ennen ajoa' : 'Valitse yksi kampanja';
     archBtn.textContent = (showArchived ? 'Palauta' : 'Arkistoi') + (n ? ` (${n})` : ' valitut');
     delBtn.textContent = 'Poista' + (n ? ` (${n})` : ' valitut');
     allBox.checked = n > 0 && n === boxes.filter((b) => !b.disabled).length;
@@ -274,6 +278,11 @@ async function showCampaigns(params) {
     const ok = picked.length - failed.length;
     const text = `${ok} kampanja${ok === 1 ? '' : 'a'} ${showArchived ? 'palautettu' : 'arkistoitu'}.` + (failed.length ? ` Ei onnistunut: ${failed.join(' ')}` : '');
     done(text);
+  });
+
+  dupBtn.addEventListener('click', () => {
+    const [c] = chosen();
+    if (c) duplicateCampaign(c.id, dupBtn, err);
   });
 
   delBtn.addEventListener('click', () => {
@@ -344,7 +353,7 @@ async function showCampaigns(params) {
     holder.append(
       msg,
       err,
-      h('div', { class: 'toolbar' }, h('label', { class: 'check', for: 'pick-all' }, allBox, 'Valitse kaikki'), h('div', { class: 'actions' }, archBtn, delBtn)),
+      h('div', { class: 'toolbar' }, h('label', { class: 'check', for: 'pick-all' }, allBox, 'Valitse kaikki'), h('div', { class: 'actions' }, dupBtn, archBtn, delBtn)),
       confirmBar,
       h(
         'ul',
@@ -366,7 +375,7 @@ async function showCampaigns(params) {
                 'div',
                 { class: 'meta' },
                 h('span', { class: 'bdot', style: `background:${colors[brandOf(c)]}` }),
-                [brandOf(c), c.theme && `teema: ${c.theme}`, c.schedule ? `${fiDay(sc.s)}${sc.e !== sc.s ? ' – ' + fiDay(sc.e) : ''}` : `luotu ${fmtDate(c.createdAt)}`, c.hasVideos && 'sisältää videoita'].filter(Boolean).join(' · ')
+                [c.status === 'draft' && c.draftOf ? `kopio: ${c.draftOf.title}` : null, brandOf(c), c.theme && `teema: ${c.theme}`, c.schedule ? `${fiDay(sc.s)}${sc.e !== sc.s ? ' – ' + fiDay(sc.e) : ''}` : `luotu ${fmtDate(c.createdAt)}`, c.hasVideos && 'sisältää videoita'].filter(Boolean).join(' · ')
               )
             ),
             h('span', { class: 'badges' }, badge(c.status), reasonDot(c.reason))

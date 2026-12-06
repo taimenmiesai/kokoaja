@@ -310,3 +310,8 @@ button.danger:hover:not(:disabled) { background: var(--bad-bg); }
 .review-original { background: var(--code); border-radius: 6px; padding: 10px 12px; line-height: 1.45; }
 .review-quote { margin: 0; font-size: 1.15em; font-weight: 600; line-height: 1.35; }
 .profile-images label:has(input[name="rv-image"]) img { object-fit: contain; background: #fff; }
+
+/* Luonnokset (Monista luonnokseksi) */
+.title-row { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.title-row h1 { margin-right: auto; }
+.s-draft { color: var(--muted); background: transparent; border: 1px dashed currentColor; }
