@@ -228,11 +228,11 @@ test('valinnat: kuvakoot ja uutiskirjepohjat', () => {
   o = parseOptions({ channels: ['instagram', 'uutiskirje'], sizes: ['story', 'facebook'], templates: ['brevo', 'custobar'] }, now);
   assert.deepEqual(o.sizes, ['story'], 'valitsemattoman kanavan koko jätetään pois');
   assert.deepEqual(o.templates, ['custobar', 'brevo']);
-  assert.throws(() => parseOptions({ channels: ['instagram'], sizes: [] }, now), OptionsError);
+  assert.deepEqual(parseOptions({ channels: ['instagram'], sizes: [] }, now).sizes, [], 'kuvakokoja ei ole pakko valita');
   assert.throws(() => parseOptions({ channels: ['uutiskirje'], templates: [] }, now), /vähintään yksi pohja/);
   o = parseOptions({ channels: ['google_display', 'uutiskirje'], sizes: ['banner_300x250', 'newsletter_hero'] }, now);
   assert.deepEqual(o.sizes, ['banner_300x250', 'newsletter_hero']);
-  assert.throws(() => parseOptions({ channels: ['google_display', 'uutiskirje'], sizes: ['newsletter_hero'] }, now), /Google Display/);
+  assert.deepEqual(parseOptions({ channels: ['google_display', 'uutiskirje'], sizes: ['newsletter_hero'] }, now).sizes, ['newsletter_hero'], 'Display ilman kokoja: vain tekstit');
   assert.deepEqual(parseOptions({ channels: ['uutiskirje'], sizes: [] }, now).sizes, [], 'kirjeen pääkuva on valinnainen');
   assert.deepEqual(parseOptions({ channels: ['google_haku'] }, now).sizes, [], 'haku ei tarvitse kuvia');
 });
@@ -305,4 +305,23 @@ test('logon versio ja laatta valitaan taustan mukaan, minimikoko bannereissa', (
     const inner = Number(m[1]) - 2 * Number(m[2]);
     assert.ok(inner >= Math.max(28, Math.round(Math.min(w, h) * 0.16)), `${f}: logo ${inner}px liian pieni`);
   }
+});
+
+test('luonnos: tuote- ja arvostelumainoksen valinnat kopioidaan oletuksiksi', () => {
+  const { newDraft, applyDraftEdits } = require('../lib/draft');
+  const now = new Date('2026-12-06T10:00:00Z');
+  const tuote = { id: 't1', kind: 'tuote', url: 'https://kauppa.example/products/kela', brandKey: 'Happy Angler', title: 'Kela', status: 'done', approved: { tuote: true }, product: { name: 'Kela', price: 10, customText: 'Joulutarjous', showRating: false, noImage: true, image: null, background: 'asset:t1/tausta-1.jpg' }, channels: ['facebook'], schedule: { start: '2027-01-05T07:00:00.000Z', end: null, emailSendAt: '2027-01-05T07:00:00.000Z' } };
+  const d = newDraft(tuote, now);
+  assert.equal(d.status, 'draft');
+  assert.equal(d.draft.kind, 'tuote');
+  assert.equal(d.draft.brand, 'Happy Angler');
+  assert.equal(d.draft.start, '2027-01-05T09:00', 'tuleva aikataulu säilyy');
+  assert.deepEqual(d.draft.prefill.product, { customText: 'Joulutarjous', showRating: false, noImage: true, background: 'asset:t1/tausta-1.jpg' });
+  const toCampaign = applyDraftEdits(d, { ...d.draft, kind: '' });
+  assert.equal(toCampaign.draft.prefill.product, undefined, 'tyypin vaihto pudottaa tuotevalinnat');
+  const arv = { id: 'a1', kind: 'arvostelu', reviewType: 'tuote', url: 'https://kauppa.example/p', status: 'done', approved: { arvostelu: true }, reviewAd: { selected: [{ id: 'r1', quote: 'Hyvä', quoteShort: 'Hyvä', body: 'x' }], showRating: true, image: 'https://kauppa.example/k.jpg' } };
+  const r = newDraft(arv, now);
+  assert.equal(r.draft.reviewType, 'tuote');
+  assert.deepEqual(r.draft.prefill.reviews.selected, [{ id: 'r1', quote: 'Hyvä', quoteShort: 'Hyvä' }]);
+  assert.equal(newDraft(r, now).draft.prefill.reviews.selected[0].id, 'r1', 'luonnoksen voi monistaa');
 });

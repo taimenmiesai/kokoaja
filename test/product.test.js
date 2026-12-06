@@ -80,6 +80,9 @@ test('tarkistusvaiheen muokkaukset tarkistetaan', () => {
   assert.deepEqual([e.name, e.price, e.oldPrice, e.discountPct, e.customText, e.image, e.background, e.showRating], ['Uusi kela', 69.9, null, null, 'Joulutarjous', 'https://k.fi/a.jpg', 'asset:x/tausta-1.jpg', false]);
   assert.equal(P.applyEdits(base, { background: 'https://evil.example/bg.jpg' }).background, null, 'vain tarjotut kuvat kelpaavat');
   assert.throws(() => P.applyEdits(base, { price: '' }), /hinta/);
+  const none = P.applyEdits({ ...base, image: 'https://kauppa.example/a.jpg' }, { image: '' });
+  assert.equal(none.image, null, 'tuotekuvan voi jättää pois');
+  assert.equal(none.noImage, true);
   assert.throws(() => P.applyEdits(base, { price: '200', oldPrice: '199' }), /Normaalihinnan/);
   assert.throws(() => P.applyEdits(base, { name: ' ' }), /nimi/);
 });
@@ -177,4 +180,22 @@ test('tuotemainos syntyy tuotesivulta: haku, tarkistus, yksi mainos ja tuotekuva
   }
   assert.ok(c.checks.product.some((x) => x.status === 'warn' && /30 päivän/.test(x.check)));
   assert.ok(c.checks.product.some((x) => /Arvostelutähdet/.test(x.check)));
+
+  // Monista luonnokseksi: valinnat tulevat uuden ajon oletuksiksi. Ilman kuvakokoja ja tuotekuvaa
+  // mainoksista tehdään vain tekstit (kuvavalinnat eivät ole pakollisia).
+  const { newDraft, cleanPrefill } = require('../lib/draft');
+  const draft = newDraft(c);
+  assert.equal(draft.draft.prefill.product.customText, 'Kevyt ja kestävä');
+  const again = await (await pipeline.start({ kind: 'tuote', url: productUrl, channels: ['facebook'], sizes: [], goal: 'myynti', prefill: cleanPrefill(draft.draft.prefill), copiedFrom: draft.draftOf })).done;
+  assert.equal(again.status, 'review', again.error);
+  assert.equal(again.product.customText, 'Kevyt ja kestävä');
+  assert.match(again.product.background, /kuva2\.svg$/);
+  assert.equal(again.copiedFrom.id, c.id);
+  const r2 = await pipeline.review(again.id, { step: 'tuote', action: 'hyvaksy', product: { image: '' } });
+  assert.ok(r2.ok, r2.error);
+  const done2 = await r2.done;
+  assert.equal(done2.status, 'done', done2.error);
+  assert.deepEqual(done2.meta.ads[0].assets, {}, 'ei kuvia ilman kuvakokoja');
+  assert.ok(done2.meta.ads[0].links.facebook, 'linkki silti');
+  assert.equal(done2.product.noImage, true);
 });

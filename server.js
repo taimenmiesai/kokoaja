@@ -15,6 +15,7 @@ const BS = require('./lib/brandSettings');
 const { brandDefaults } = require('./lib/brand');
 const { DriveError, brandFromUrl, MAX_UPLOAD } = require('./lib/gdrive');
 const { CHANNELS, TEMPLATES, IMAGE_SIZES, parseOptions, OptionsError, defaultSchedule, isoToHelsinki } = require('./lib/options');
+const { newDraft, applyDraftEdits, cleanPrefill } = require('./lib/draft');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ALLOW_PRIVATE = process.env.ALLOW_PRIVATE_URLS === '1';
@@ -82,6 +83,12 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
 
   app.post('/api/campaigns', async (req, res) => {
     const body = req.body || {};
+    // Luonnoksesta käynnistettäessä kopioidut valinnat tulevat tallennetusta luonnoksesta.
+    let draft = null;
+    if (body.draftId) {
+      draft = await store.get(String(body.draftId));
+      if (!draft || draft.status !== 'draft') return res.status(404).json({ error: 'Luonnosta ei löytynyt. Se on ehkä jo käynnistetty tai poistettu.' });
+    }
     const target = String(body.url || '').trim();
     const kind = ['tuote', 'arvostelu'].includes(body.kind) ? body.kind : null;
     const reviewType = kind === 'arvostelu' ? (body.reviewType === 'tuote' ? 'tuote' : 'yritys') : null;
@@ -135,8 +142,10 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
     queued++;
     // Tuotemainoksen brändi (valinnainen): brändin määritykset ja logo haetaan tällä nimellä.
     const brandKey = kind ? String(body.brand || '').replace(/\s+/g, ' ').trim().slice(0, 80) || null : null;
-    const { campaign, done } = await pipeline.start({ kind, ...(reviewType ? { reviewType } : {}), url: url ? url.href : '', brand, brandKey, landingUrl: kind ? null : landingUrl, uploadFolder, theme: kind ? '' : theme, goal, ...options });
+    const fromDraft = draft ? { prefill: cleanPrefill((draft.draft && draft.draft.prefill) || {}), copiedFrom: draft.draftOf || null } : {};
+    const { campaign, done } = await pipeline.start({ kind, ...(reviewType ? { reviewType } : {}), url: url ? url.href : '', brand, brandKey, landingUrl: kind ? null : landingUrl, uploadFolder, theme: kind ? '' : theme, goal, ...options, ...fromDraft });
     done.finally(() => queued--);
+    if (draft) await store.remove(draft.id).catch((err) => console.error('Luonnoksen poisto epäonnistui:', err.message));
     // Jonotilassa uusi kampanja käynnistää Claude-ajon, ellei ajo ole jo käynnissä.
     if (routine && pipeline.mode === 'queue') routine.fire(`Uusi kampanja ${campaign.id}: ${url ? url.href : brand}`);
     res.status(202).json({ id: campaign.id });
@@ -228,6 +237,24 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
     c.archivedAt = on ? new Date().toISOString() : null;
     await store.save(c);
     res.json({ ok: true, archived: on });
+  });
+
+  // Monista luonnokseksi: kampanjan syötteet uudeksi luonnokseksi. Ajoa ei käynnistetä.
+  app.post('/api/campaigns/:id/duplicate', async (req, res) => {
+    const c = await store.get(req.params.id);
+    if (!c) return res.status(404).json({ error: 'Kampanjaa ei löytynyt.' });
+    const d = newDraft(c);
+    await store.save(d);
+    res.status(201).json({ id: d.id });
+  });
+
+  // Luonnoksen tallennus ennen käynnistystä.
+  app.put('/api/campaigns/:id/draft', async (req, res) => {
+    const c = await store.get(req.params.id);
+    if (!c) return res.status(404).json({ error: 'Luonnosta ei löytynyt.' });
+    if (c.status !== 'draft') return res.status(409).json({ error: 'Tämä ei ole luonnos. Se on ehkä jo käynnistetty.' });
+    await store.save(applyDraftEdits(c, req.body || {}));
+    res.json({ ok: true });
   });
 
   app.delete('/api/campaigns/:id', async (req, res) => {

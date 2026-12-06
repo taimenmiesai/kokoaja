@@ -276,3 +276,64 @@ test('arvostelumainos: tyyppi ja osoite, taustakuva valintavaiheessa, valinnat p
   await req('/api/campaigns/kampanja01/review', { method: 'POST', body: JSON.stringify({ step: 'arvostelu', action: 'hyvaksy', reviews: { selected: [{ id: 'a' }] } }) });
   assert.deepEqual(reviews.at(-1).reviews, { selected: [{ id: 'a' }] });
 });
+
+test('Monista luonnokseksi: syötteet kopioidaan luonnokseksi, jota voi muokata ennen ajoa', async (t) => {
+  const { req, started, store } = await start(t);
+  const orig = {
+    id: 'alkuperainen1',
+    url: 'https://puu.example/',
+    title: 'Puu Oy',
+    theme: 'joulu',
+    goal: 'myynti',
+    landingUrl: 'https://puu.example/joulu',
+    status: 'done',
+    channels: ['facebook', 'google_display'],
+    sizes: ['facebook'],
+    imageBank: 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz012345',
+    schedule: { start: '2020-01-06T07:00:00.000Z', end: '2020-01-20T07:00:00.000Z', emailSendAt: '2020-01-06T07:00:00.000Z' },
+    excludedImages: ['https://puu.example/huono.jpg'],
+    strategy: { brandName: 'Puu' },
+    createdAt: '2020-01-01T00:00:00.000Z',
+    steps: {},
+  };
+  await store.save(orig);
+  assert.equal((await req('/api/campaigns/eiole1234/duplicate', { method: 'POST' })).status, 404);
+  let r = await req('/api/campaigns/alkuperainen1/duplicate', { method: 'POST' });
+  assert.equal(r.status, 201);
+  const { id } = await r.json();
+  assert.equal(started.length, 0, 'monistus ei käynnistä ajoa');
+  const d = await (await req(`/api/campaigns/${id}`)).json();
+  assert.equal(d.status, 'draft');
+  assert.equal(d.draft.url, 'https://puu.example/');
+  assert.equal(d.draft.theme, 'joulu');
+  assert.equal(d.draft.landingUrl, 'https://puu.example/joulu');
+  assert.deepEqual(d.draft.channels, ['facebook', 'google_display']);
+  assert.deepEqual(d.draft.sizes, ['facebook']);
+  assert.deepEqual(d.draft.prefill.excludeImages, ['https://puu.example/huono.jpg']);
+  assert.ok(Date.parse(d.schedule.start) > Date.now(), 'mennyt aikataulu siirretään tulevaisuuteen');
+  assert.equal(Date.parse(d.schedule.end) - Date.parse(d.schedule.start), 14 * 24 * 3600 * 1000, 'kesto säilyy');
+  const row = (await (await req('/api/campaigns')).json()).campaigns.find((c) => c.id === id);
+  assert.equal(row.status, 'draft');
+  assert.equal(row.brandName, 'Puu');
+
+  // Muokkaus ja tallennus
+  r = await req(`/api/campaigns/${id}/draft`, { method: 'PUT', body: JSON.stringify({ ...d.draft, theme: 'kevät', sizes: [] }) });
+  assert.equal(r.status, 200);
+  const saved = await (await req(`/api/campaigns/${id}`)).json();
+  assert.equal(saved.draft.theme, 'kevät');
+  assert.equal(saved.theme, 'kevät');
+  assert.deepEqual(saved.draft.prefill.excludeImages, ['https://puu.example/huono.jpg'], 'kopioidut valinnat säilyvät');
+  assert.equal((await req('/api/campaigns/alkuperainen1/draft', { method: 'PUT', body: '{}' })).status, 409, 'vain luonnosta voi muokata näin');
+
+  // Käynnistys: kampanja syntyy luonnoksen tiedoilla (myös ilman kuvakokoja) ja luonnos poistuu.
+  r = await req('/api/campaigns', { method: 'POST', body: JSON.stringify({ ...saved.draft, draftId: id }) });
+  assert.equal(r.status, 202, JSON.stringify(await r.clone().json()));
+  assert.equal(started.length, 1);
+  assert.equal(started[0].theme, 'kevät');
+  assert.deepEqual(started[0].sizes, []);
+  assert.deepEqual(started[0].prefill, { excludeImages: ['https://puu.example/huono.jpg'] });
+  assert.equal(started[0].copiedFrom.id, 'alkuperainen1');
+  assert.equal(await store.get(id), null, 'luonnos poistuu käynnistettäessä');
+  r = await req('/api/campaigns', { method: 'POST', body: JSON.stringify({ ...saved.draft, draftId: id }) });
+  assert.equal(r.status, 404, 'samaa luonnosta ei käynnistetä kahdesti');
+});
