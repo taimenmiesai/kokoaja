@@ -163,3 +163,62 @@ test('hyväksyntä: valinta välitetään ja Luo uusi käynnistää Claude-ajon'
   r = await req('/api/campaigns/k1/review', { method: 'POST', body: JSON.stringify({ step: 'profiili', action: 'hyvaksy' }) });
   assert.equal(r.status, 409);
 });
+
+test('kampanjan arkistointi, palautus ja poisto; videollista ja keskeneräistä ei poisteta', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kokoaja-siivous-'));
+  const store = new FileStore(dir);
+  await store.init();
+  const now = new Date().toISOString();
+  const base = { url: 'https://puu.example/', createdAt: now, updatedAt: now, steps: {} };
+  await store.save({ ...base, id: 'valmis01', status: 'done' });
+  await store.putAsset('valmis01', 'kuva.png', 'image/png', Buffer.from('x'));
+  await store.save({ ...base, id: 'video001', status: 'done', videos: { items: [{ id: 'V1', files: ['v.mp4'] }] } });
+  await store.save({ ...base, id: 'kaynn001', status: 'running' });
+  await store.save({ ...base, id: 'pysa0001', status: 'stopped', error: 'Hylkäsit sivuprofiilin.' });
+  const app = createApp({ store, pipeline: { start: async () => ({}) }, allowPrivate: true });
+  const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  t.after(async () => {
+    server.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const req = (p, init = {}) => fetch(url + p, { ...init, headers: { 'content-type': 'application/json' } });
+
+  const list = async () => (await (await req('/api/campaigns')).json()).campaigns;
+  const row = (await list()).find((c) => c.id === 'pysa0001');
+  assert.equal(row.reason, 'Hylkäsit sivuprofiilin.', 'i-pallero saa syyn');
+  assert.equal((await list()).find((c) => c.id === 'valmis01').reason, null);
+  assert.equal((await list()).find((c) => c.id === 'video001').hasVideos, true);
+
+  assert.equal((await req('/api/campaigns/valmis01/archive', { method: 'POST', body: '{}' })).status, 200);
+  assert.equal((await list()).find((c) => c.id === 'valmis01').archived, true);
+  assert.equal((await req('/api/campaigns/valmis01/archive', { method: 'POST', body: '{"archived":false}' })).status, 200);
+  assert.equal((await list()).find((c) => c.id === 'valmis01').archived, false);
+  assert.equal((await req('/api/campaigns/kaynn001/archive', { method: 'POST', body: '{}' })).status, 409);
+
+  assert.equal((await req('/api/campaigns/video001', { method: 'DELETE' })).status, 409, 'videoita ei poisteta');
+  assert.equal((await req('/api/campaigns/kaynn001', { method: 'DELETE' })).status, 409);
+  assert.equal((await req('/api/campaigns/valmis01', { method: 'DELETE' })).status, 200);
+  assert.equal(await store.get('valmis01'), null);
+  assert.equal(await store.getAsset('valmis01', 'kuva.png'), null, 'kuvat poistuvat');
+  assert.equal((await req('/api/campaigns/valmis01', { method: 'DELETE' })).status, 404);
+  assert.deepEqual((await list()).map((c) => c.id).sort(), ['kaynn001', 'pysa0001', 'video001']);
+});
+
+test('brändilista yhdistää Driven brändikansiot ja aiempien kampanjoiden brändit', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kokoaja-brandit-'));
+  const store = new FileStore(dir);
+  await store.init();
+  const now = new Date().toISOString();
+  await store.save({ id: 'brandi01', url: '', brand: 'Uittokalusto', status: 'done', createdAt: now, updatedAt: now, steps: {} });
+  await store.save({ id: 'brandi02', url: '', brand: 'Happy Angler', status: 'done', createdAt: now, updatedAt: now, steps: {} });
+  const drive = { status: async () => ({ connected: true }), listBrands: async () => [{ id: 'f1', name: 'Uittokalusto Oy' }, { id: 'f2', name: 'Ahven Ab' }] };
+  const app = createApp({ store, pipeline: { start: async () => ({}) }, drive, allowPrivate: true });
+  const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  t.after(async () => {
+    server.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const { brands } = await (await fetch(`http://127.0.0.1:${server.address().port}/api/brands`)).json();
+  assert.deepEqual(brands.map((b) => [b.name, b.drive, b.campaigns]), [['Ahven Ab', true, 0], ['Happy Angler', false, 1], ['Uittokalusto Oy', true, 1]]);
+});

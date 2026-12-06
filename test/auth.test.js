@@ -59,3 +59,19 @@ test('arvailu estetään kymmenen väärän yrityksen jälkeen', async (t) => {
   for (let i = 0; i < 10; i++) assert.equal((await login('x' + i)).status, 401);
   assert.equal((await login('oikea-salasana')).status, 429);
 });
+
+test('kirjautumisen jälkeen palataan aiottuun näkymään, vain saman sivuston polkuun', async (t) => {
+  const req = await start(t);
+  const r = await req('/views.js');
+  assert.equal(r.headers.get('location'), '/kirjaudu?next=%2Fviews.js');
+  assert.match(await (await req('/kirjaudu?next=%2F%23%2Fkalenteri')).text(), /name="next" value="\/#\/kalenteri"/);
+  const form = (next) => req('/api/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'password=oikea-salasana&next=' + encodeURIComponent(next) });
+  assert.equal((await form('/#/kalenteri')).headers.get('location'), '/#/kalenteri');
+  assert.equal((await form('//paha.example')).headers.get('location'), '/');
+  assert.equal((await form('https://paha.example')).headers.get('location'), '/');
+  const ok = await form('/');
+  const c = ok.headers.get('set-cookie').split(';')[0];
+  const again = await req('/kirjaudu?next=%2F%23%2Fkampanjat', { headers: { cookie: c } });
+  assert.equal(again.status, 303, 'kirjautunut ohjataan suoraan perille');
+  assert.equal(again.headers.get('location'), '/#/kampanjat');
+});

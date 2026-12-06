@@ -1,0 +1,752 @@
+'use strict';
+
+// Navigaatio, kampanjalista (siivous), kampanjakalenteri ja asetukset.
+// Ladataan ennen app.js:ää; käyttää app.js:n apureita (h, api, badge, config) vasta kutsuttaessa.
+
+// ---------- yhteiset ----------
+
+const DAY_MS = 864e5;
+const BRAND_COLORS = ['#2f6db5', '#c8384c', '#a86400', '#24894f', '#7356c4', '#0d7f86', '#9a4f24', '#b0306f', '#4f6b2a', '#5a5f9e'];
+const MONTHS_FI = ['tammi', 'helmi', 'maalis', 'huhti', 'touko', 'kesä', 'heinä', 'elo', 'syys', 'loka', 'marras', 'joulu'];
+
+/** Kampanjan brändi: brändin nimi tai sivuston osoitteen nimi ilman www-alkua. */
+function brandOf(c) {
+  if (c.brand) return c.brand;
+  try {
+    return new URL(c.url).hostname.replace(/^www\./, '');
+  } catch {
+    return c.url || 'Tuntematon';
+  }
+}
+
+/** ISO-aika Suomen päiväksi (UTC-keskiyö millisekunteina), jotta päivät osuvat kalenterissa oikein. */
+function helsinkiDay(iso) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return parseDay(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Helsinki' }).format(d));
+}
+function parseDay(s) {
+  const a = String(s).split('-');
+  return Date.UTC(+a[0], +a[1] - 1, +a[2]);
+}
+const dayStr = (t) => new Date(t).toISOString().slice(0, 10);
+const fiDay = (t) => {
+  const d = new Date(t);
+  return `${d.getUTCDate()}.${d.getUTCMonth() + 1}.${d.getUTCFullYear()}`;
+};
+const shiftYear = (t, y) => {
+  const d = new Date(t);
+  return Date.UTC(d.getUTCFullYear() + y, d.getUTCMonth(), d.getUTCDate());
+};
+const todayDay = () => helsinkiDay(new Date().toISOString());
+
+/** Kalenterin palkki: alku ja loppu Suomen päivinä. Ilman aikataulua luontipäivä. */
+function spanOf(c) {
+  const sc = c.schedule;
+  const s = helsinkiDay(sc && sc.start) ?? helsinkiDay(c.createdAt);
+  let e = helsinkiDay(sc && sc.end);
+  if (e === null || e < s) e = s;
+  return { s, e, noSchedule: !sc, noEnd: Boolean(sc && !sc.end) };
+}
+
+/** i-pallero: syy, miksi kampanja jäi kesken. Avautuu klikkaamalla tai näppäimistöllä. */
+function reasonDot(reason) {
+  if (!reason) return null;
+  return h('details', { class: 'why' }, h('summary', { 'aria-label': 'Miksi kampanja jäi kesken', title: reason }, 'i'), h('div', { class: 'why-pop', role: 'note' }, reason));
+}
+
+const goalLabel = (key) => ((config && config.goals.find((g) => g.key === key)) || {}).label || '';
+/** Brändien vertailu ilman yhtiömuotoa ja kirjainkokoa (Uittokalusto = Uittokalusto Oy). */
+const normBrand = (s) => String(s || '').trim().toLowerCase().replace(/\s+(oy|oyj|ab|ky|tmi|ltd)$/, '');
+const campaignTitle = (c) => c.title || c.brand || c.url;
+const isStopped = (c) => c.status === 'failed' || c.status === 'stopped';
+
+/** Brändien värit: sama brändi saa aina saman värin (aakkosjärjestys). */
+function brandColors(campaigns) {
+  const names = [...new Set(campaigns.map(brandOf))].sort((a, b) => a.localeCompare(b, 'fi'));
+  const out = {};
+  names.forEach((n, i) => (out[n] = BRAND_COLORS[i % BRAND_COLORS.length]));
+  return out;
+}
+
+// ---------- navigaatio ----------
+
+const nav = {
+  ready: false,
+  init() {
+    if (this.ready) return;
+    this.ready = true;
+    const tg = document.querySelector('.navtoggle');
+    const menu = document.querySelector('.mainnav');
+    const st = document.querySelector('.subtoggle');
+    const hs = st.closest('.has-sub');
+    const desk = window.matchMedia('(min-width: 901px)');
+    let tm = null;
+    const openSub = () => {
+      clearTimeout(tm);
+      if (!desk.matches) return;
+      hs.classList.add('open');
+      st.setAttribute('aria-expanded', 'true');
+    };
+    const closeSub = (d) => {
+      clearTimeout(tm);
+      tm = setTimeout(() => {
+        hs.classList.remove('open');
+        st.setAttribute('aria-expanded', 'false');
+      }, d);
+    };
+    tg.addEventListener('click', () => tg.setAttribute('aria-expanded', menu.classList.toggle('open')));
+    hs.addEventListener('mouseenter', () => (hs.classList.remove('esc'), openSub()));
+    hs.addEventListener('mouseleave', () => closeSub(350));
+    hs.addEventListener('focusin', () => !hs.classList.contains('esc') && openSub());
+    hs.addEventListener('focusout', (e) => {
+      if (!hs.contains(e.relatedTarget)) {
+        hs.classList.remove('esc');
+        closeSub(0);
+      }
+    });
+    st.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (desk.matches) {
+        // Työpöydällä painike vie kaikkiin kampanjoihin; alavalikko aukeaa osoittimella tai näppäimistöllä.
+        location.hash = '#/kampanjat';
+        return;
+      }
+      st.setAttribute('aria-expanded', String(st.getAttribute('aria-expanded') !== 'true'));
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.has-sub')) {
+        hs.classList.remove('open');
+        st.setAttribute('aria-expanded', 'false');
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && hs.contains(document.activeElement)) {
+        st.focus();
+        hs.classList.add('esc');
+        hs.classList.remove('open');
+        st.setAttribute('aria-expanded', 'false');
+      }
+    });
+    menu.addEventListener('click', (e) => {
+      if (!e.target.closest('a')) return;
+      menu.classList.remove('open');
+      hs.classList.remove('open');
+      tg.setAttribute('aria-expanded', 'false');
+      st.setAttribute('aria-expanded', 'false');
+      e.target.closest('a').blur();
+    });
+    const out = document.querySelector('.logout-item');
+    if (config && config.login) {
+      out.hidden = false;
+      document.getElementById('logout').addEventListener('click', async () => {
+        await fetch('/api/logout', { method: 'POST' });
+        location.href = '/kirjaudu';
+      });
+    }
+  },
+  /** Korostaa nykyisen sivun valikossa. */
+  mark(key) {
+    for (const el of document.querySelectorAll('#navlist [data-nav]')) {
+      const on = el.dataset.nav === key;
+      el.classList.toggle('active', on);
+      if (el.tagName === 'A') {
+        if (on) el.setAttribute('aria-current', 'page');
+        else el.removeAttribute('aria-current');
+      }
+    }
+  },
+  /** Kampanjat-alavalikkoon brändit, joilla on kampanjoita. */
+  brands(campaigns) {
+    const sub = document.getElementById('sub-brands');
+    if (!sub) return;
+    sub.querySelectorAll('li.brand').forEach((li) => li.remove());
+    const live = campaigns.filter((c) => !c.archived);
+    const colors = brandColors(campaigns);
+    const names = [...new Set(live.map(brandOf))].sort((a, b) => a.localeCompare(b, 'fi'));
+    const last = sub.lastElementChild;
+    for (const n of names) {
+      sub.insertBefore(
+        h('li', { class: 'brand' }, h('a', { href: '#/kampanjat?brandi=' + encodeURIComponent(n) }, h('span', { class: 'bdot', style: `background:${colors[n]}` }), n)),
+        last
+      );
+    }
+  },
+};
+
+/** Murupolku: [['Etusivu', '#/'], ['Kampanjat']] */
+function crumbs(...items) {
+  const out = h('nav', { class: 'crumbs', 'aria-label': 'Murupolku' });
+  items.filter(Boolean).forEach(([label, href], i) => {
+    if (i) out.append(' › ');
+    out.append(href ? h('a', { href }, label) : h('span', { 'aria-current': 'page' }, label));
+  });
+  return out;
+}
+
+async function loadCampaigns() {
+  const { campaigns } = await api('/api/campaigns');
+  nav.brands(campaigns);
+  return campaigns;
+}
+
+// ---------- kampanjat: lista ja siivous ----------
+
+async function showCampaigns(params) {
+  clear();
+  const showArchived = params.get('arkisto') === '1';
+  const onlyBrand = params.get('brandi') || '';
+  app.append(
+    crumbs(['Etusivu', '#/'], ['Kampanjat', onlyBrand || showArchived ? '#/kampanjat' : null], onlyBrand ? [onlyBrand] : null, showArchived ? ['Arkistoidut'] : null),
+    h('h1', {}, showArchived ? 'Arkistoidut kampanjat' : onlyBrand ? `Kampanjat: ${onlyBrand}` : 'Kampanjat')
+  );
+  const holder = h('section', { class: 'card' }, h('p', { class: 'meta' }, 'Ladataan…'));
+  app.append(holder);
+  let all;
+  try {
+    all = await loadCampaigns();
+  } catch (ex) {
+    holder.replaceChildren(h('p', { class: 'error', role: 'alert' }, ex.message));
+    return;
+  }
+  const colors = brandColors(all);
+  const list = all.filter((c) => Boolean(c.archived) === showArchived && (!onlyBrand || normBrand(brandOf(c)) === normBrand(onlyBrand)));
+  const archivedCount = all.filter((c) => c.archived).length;
+
+  const msg = h('p', { class: 'note', role: 'status', hidden: true });
+  const err = h('p', { class: 'error', role: 'alert', hidden: true });
+  const boxes = [];
+  const busy = (c) => c.status === 'running' || c.status === 'waiting';
+  const allBox = h('input', { type: 'checkbox', id: 'pick-all', 'aria-label': 'Valitse kaikki' });
+  const chosen = () => boxes.filter((b) => b.checked).map((b) => list.find((c) => c.id === b.value));
+  const archBtn = h('button', { type: 'button', disabled: true }, showArchived ? 'Palauta valitut' : 'Arkistoi valitut');
+  const delBtn = h('button', { type: 'button', class: 'danger', disabled: true }, 'Poista valitut');
+  const confirmBar = h('div', { class: 'confirm', hidden: true, role: 'alertdialog', 'aria-labelledby': 'confirm-text' });
+  const sync = () => {
+    const n = chosen().length;
+    archBtn.disabled = !n;
+    delBtn.disabled = !n;
+    archBtn.textContent = (showArchived ? 'Palauta' : 'Arkistoi') + (n ? ` (${n})` : ' valitut');
+    delBtn.textContent = 'Poista' + (n ? ` (${n})` : ' valitut');
+    allBox.checked = n > 0 && n === boxes.filter((b) => !b.disabled).length;
+    allBox.indeterminate = n > 0 && !allBox.checked;
+    confirmBar.hidden = true;
+  };
+  allBox.addEventListener('change', () => {
+    for (const b of boxes) if (!b.disabled) b.checked = allBox.checked;
+    sync();
+  });
+
+  const done = (text) => {
+    sessionStorage.setItem('kokoaja.flash', text);
+    showCampaigns(params);
+  };
+
+  archBtn.addEventListener('click', async () => {
+    const picked = chosen();
+    archBtn.disabled = true;
+    err.hidden = true;
+    const failed = [];
+    for (const c of picked) {
+      try {
+        await api(`/api/campaigns/${encodeURIComponent(c.id)}/archive`, { method: 'POST', body: JSON.stringify({ archived: !showArchived }) });
+      } catch (ex) {
+        failed.push(`${campaignTitle(c)}: ${ex.message}`);
+      }
+    }
+    const ok = picked.length - failed.length;
+    const text = `${ok} kampanja${ok === 1 ? '' : 'a'} ${showArchived ? 'palautettu' : 'arkistoitu'}.` + (failed.length ? ` Ei onnistunut: ${failed.join(' ')}` : '');
+    done(text);
+  });
+
+  delBtn.addEventListener('click', () => {
+    const picked = chosen();
+    const videos = picked.filter((c) => c.hasVideos);
+    const n = picked.length - videos.length;
+    confirmBar.replaceChildren(
+      h(
+        'p',
+        { id: 'confirm-text' },
+        n
+          ? `Poistetaanko ${n} kampanja${n === 1 ? '' : 'a'} pysyvästi? Kampanjat ja niiden kuvat poistuvat kokoajasta. Drive-kansioihin ei kosketa.`
+          : 'Valituissa kampanjoissa on videoita, joita ei poisteta. Arkistoi ne poistamisen sijaan.',
+        videos.length && n ? ` ${videos.length} videollista kampanjaa jätetään poistamatta.` : ''
+      ),
+      h(
+        'div',
+        { class: 'actions' },
+        n
+          ? h(
+              'button',
+              {
+                type: 'button',
+                class: 'danger',
+                onclick: async (e) => {
+                  e.target.disabled = true;
+                  const failed = [];
+                  for (const c of picked.filter((x) => !x.hasVideos)) {
+                    try {
+                      await api(`/api/campaigns/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+                    } catch (ex) {
+                      failed.push(`${campaignTitle(c)}: ${ex.message}`);
+                    }
+                  }
+                  const ok = n - failed.length;
+                  done(`${ok} kampanja${ok === 1 ? '' : 'a'} poistettu.` + (videos.length ? ` ${videos.length} videollista jätettiin.` : '') + (failed.length ? ` Ei onnistunut: ${failed.join(' ')}` : ''));
+                },
+              },
+              'Poista pysyvästi'
+            )
+          : null,
+        h('button', { type: 'button', onclick: () => (confirmBar.hidden = true) }, 'Peruuta')
+      )
+    );
+    confirmBar.hidden = false;
+    confirmBar.querySelector('button').focus();
+  });
+
+  const flash = sessionStorage.getItem('kokoaja.flash');
+  if (flash) {
+    sessionStorage.removeItem('kokoaja.flash');
+    msg.textContent = flash;
+    msg.hidden = false;
+  }
+
+  holder.replaceChildren();
+  if (!list.length) {
+    holder.append(
+      msg,
+      h(
+        'p',
+        { class: 'empty' },
+        showArchived ? 'Ei arkistoituja kampanjoita.' : all.length ? 'Ei kampanjoita tällä rajauksella.' : 'Ei vielä kampanjoita. ',
+        !showArchived && !all.length ? h('a', { href: '#/' }, 'Tee ensimmäinen kampanja') : null
+      )
+    );
+  } else {
+    holder.append(
+      msg,
+      err,
+      h('div', { class: 'toolbar' }, h('label', { class: 'check', for: 'pick-all' }, allBox, 'Valitse kaikki'), h('div', { class: 'actions' }, archBtn, delBtn)),
+      confirmBar,
+      h(
+        'ul',
+        { class: 'list picklist' },
+        list.map((c) => {
+          const b = h('input', { type: 'checkbox', value: c.id, id: `pick-${c.id}`, 'aria-label': `Valitse ${campaignTitle(c)}`, disabled: busy(c) });
+          b.addEventListener('change', sync);
+          boxes.push(b);
+          const sc = spanOf(c);
+          return h(
+            'li',
+            {},
+            b,
+            h(
+              'div',
+              { class: 'grow' },
+              h('a', { href: `#/k/${c.id}` }, campaignTitle(c)),
+              h(
+                'div',
+                { class: 'meta' },
+                h('span', { class: 'bdot', style: `background:${colors[brandOf(c)]}` }),
+                [brandOf(c), c.theme && `teema: ${c.theme}`, c.schedule ? `${fiDay(sc.s)}${sc.e !== sc.s ? ' – ' + fiDay(sc.e) : ''}` : `luotu ${fmtDate(c.createdAt)}`, c.hasVideos && 'sisältää videoita'].filter(Boolean).join(' · ')
+              )
+            ),
+            h('span', { class: 'badges' }, badge(c.status), reasonDot(c.reason))
+          );
+        })
+      )
+    );
+  }
+  holder.append(
+    h(
+      'p',
+      { class: 'hint', style: 'margin-top:12px' },
+      showArchived
+        ? h('a', { href: '#/kampanjat' }, '← Takaisin kampanjoihin')
+        : archivedCount
+          ? h('a', { href: '#/kampanjat?arkisto=1' }, `Näytä arkistoidut (${archivedCount})`)
+          : 'Arkistoidut kampanjat piilotetaan listasta ja kalenterista, ja ne voi palauttaa. Poisto on pysyvä. Videollisia kampanjoita ei poisteta.'
+    )
+  );
+}
+
+// ---------- kalenteri ----------
+
+const calState = { view: 'cal', preset: null, from: null, to: null, cmp: false, off: {}, sel: null };
+
+function calPresets() {
+  const t = todayDay();
+  const d = new Date(t);
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth();
+  const monthStart = (yy, mm) => Date.UTC(yy, mm, 1);
+  const monthEnd = (yy, mm) => Date.UTC(yy, mm + 1, 0);
+  const p = (label, a, b) => ({ label, v: `${dayStr(a)}|${dayStr(b)}` });
+  return [
+    p('Tämä ja seuraava kuukausi', monthStart(y, m), monthEnd(y, m + 1)),
+    p('Edelliset 3 kuukautta', monthStart(y, m - 2), monthEnd(y, m)),
+    p(`Black Friday -kausi ${y}`, Date.UTC(y, 10, 16), Date.UTC(y, 11, 20)),
+    p(`Talvi ${y} (tammi–helmi)`, Date.UTC(y, 0, 1), monthEnd(y, 1)),
+    p(`Kevät ${y} (maalis–touko)`, Date.UTC(y, 2, 1), Date.UTC(y, 4, 31)),
+    p(`Kesä ${y} (kesä–elo)`, Date.UTC(y, 5, 1), Date.UTC(y, 7, 31)),
+    p(`Syksy ${y} (syys–marras)`, Date.UTC(y, 8, 1), Date.UTC(y, 10, 30)),
+    p(`Koko vuosi ${y}`, Date.UTC(y, 0, 1), Date.UTC(y, 11, 31)),
+    p(`Koko vuosi ${y - 1}`, Date.UTC(y - 1, 0, 1), Date.UTC(y - 1, 11, 31)),
+  ];
+}
+
+async function showCalendar() {
+  clear();
+  app.append(crumbs(['Etusivu', '#/'], ['Kalenteri']), h('h1', {}, 'Kampanjakalenteri'));
+  const lede = h('p', { class: 'meta' }, 'Kokoajan kampanjat kalenterina tai listana. Valitse aikaväli, vertaa edelliseen vuoteen ja suodata brändejä. Kampanjan tiedot aukeavat klikkaamalla.');
+  app.append(lede);
+  let all;
+  try {
+    all = await loadCampaigns();
+  } catch (ex) {
+    app.append(h('p', { class: 'error', role: 'alert' }, ex.message));
+    return;
+  }
+  const items = all.filter((c) => !c.archived).map((c) => ({ ...c, who: brandOf(c), ...spanOf(c) }));
+  const colors = brandColors(all);
+  const brands = [...new Set(items.map((c) => c.who))].sort((a, b) => a.localeCompare(b, 'fi'));
+  const presets = calPresets();
+  if (!calState.from) {
+    calState.preset = presets[0].v;
+    [calState.from, calState.to] = presets[0].v.split('|');
+  }
+
+  // Näkymä
+  const vCal = h('button', { type: 'button', 'aria-pressed': String(calState.view === 'cal') }, 'Kalenteri');
+  const vList = h('button', { type: 'button', 'aria-pressed': String(calState.view === 'list') }, 'Lista');
+  const tabs = h('div', { class: 'viewtabs', role: 'group', 'aria-label': 'Näkymä' }, vCal, vList);
+
+  // Ohjaimet
+  const whoBoxes = brands.map((b) => {
+    const x = h('input', { type: 'checkbox', 'data-who': b, checked: !calState.off[b] });
+    x.addEventListener('change', () => {
+      calState.off[b] = !x.checked;
+      render();
+    });
+    return h('label', {}, x, h('span', { class: 'swatch', style: `background:${colors[b]}` }), b);
+  });
+  const preset = h('select', { 'aria-label': 'Valmis aikaväli' }, presets.map((p) => h('option', { value: p.v }, p.label)), h('option', { value: 'custom' }, 'Oma valinta'));
+  preset.value = presets.some((p) => p.v === calState.preset) ? calState.preset : 'custom';
+  const from = h('input', { type: 'date', value: calState.from });
+  const to = h('input', { type: 'date', value: calState.to });
+  const cmp = h('input', { type: 'checkbox', checked: calState.cmp });
+  preset.addEventListener('change', () => {
+    calState.preset = preset.value;
+    if (preset.value === 'custom') return;
+    [from.value, to.value] = preset.value.split('|');
+    render();
+  });
+  for (const el of [from, to])
+    el.addEventListener('change', () => {
+      preset.value = 'custom';
+      calState.preset = 'custom';
+      render();
+    });
+  cmp.addEventListener('change', render);
+
+  const ctl = h(
+    'div',
+    { class: 'calctl' },
+    brands.length ? h('fieldset', {}, h('legend', {}, 'Näytä'), whoBoxes) : null,
+    h('fieldset', {}, h('legend', {}, 'Aikaväli'), preset, h('label', {}, 'Alku ', from), h('label', {}, 'Loppu ', to)),
+    h('fieldset', {}, h('legend', {}, 'Vertailu'), h('label', {}, cmp, 'Vertaa edelliseen vuoteen'))
+  );
+  const legend = h(
+    'div',
+    { class: 'cal-legend' },
+    h('span', {}, h('i', { class: 'lg-real' }), 'Kampanja-aika'),
+    h('span', {}, h('i', { class: 'lg-stop' }), 'Jäi kesken (i = syy)'),
+    h('span', {}, h('i', { class: 'lg-noend' }), 'Ei aikataulua (luontipäivä)'),
+    h('span', {}, h('i', { class: 'cal-today', style: 'position:static;display:inline-block;height:12px' }), `Tänään ${fiDay(todayDay()).replace(/\.\d{4}$/, '.')}`),
+    h('span', {}, h('i', { class: 'lg-mail' }, '✉'), 'Uutiskirjeen lähetyspäivä')
+  );
+  const cals = h('div', {});
+  const detail = h('div', { class: 'caldetail', hidden: true, tabindex: '-1' });
+  const cmpWrap = h('div', { hidden: true }, h('h3', {}, 'Vertailu: kampanjapäivät valitulla aikavälillä'), h('p', { class: 'meta' }, 'Kesken jääneitä kampanjoita ei lasketa.'));
+  const cmpTable = h('table', { class: 'cmp' });
+  cmpWrap.append(h('div', { class: 'table-wrap' }, cmpTable));
+  const calBox = h('div', {}, legend, cals, detail, cmpWrap);
+  const listBox = h('div', { class: 'archive' });
+
+  const setView = (v) => {
+    calState.view = v;
+    vCal.setAttribute('aria-pressed', String(v === 'cal'));
+    vList.setAttribute('aria-pressed', String(v === 'list'));
+    calBox.hidden = v !== 'cal';
+    listBox.hidden = v !== 'list';
+  };
+  vCal.addEventListener('click', () => setView('cal'));
+  vList.addEventListener('click', () => setView('list'));
+
+  if (!items.length) {
+    app.append(h('section', { class: 'card' }, h('p', { class: 'empty' }, 'Ei vielä kampanjoita kalenterissa. ', h('a', { href: '#/' }, 'Tee uusi kampanja'))));
+    return;
+  }
+  app.append(tabs, ctl, calBox, listBox);
+  setView(calState.view);
+
+  const on = (w) => !calState.off[w];
+  const inRange = (c, a, b) => c.e >= a && c.s <= b;
+
+  function detailRows(c) {
+    const rows = [
+      ['Brändi', c.who],
+      ['Kampanja-aika', c.noSchedule ? `Ei aikataulua, luotu ${fiDay(c.s)}` : `${fiDay(c.s)}${c.e !== c.s ? ' – ' + fiDay(c.e) : ''}${c.noEnd ? ' (ei loppupäivää)' : ''}`],
+      c.schedule && c.schedule.emailSendAt && (c.channels || []).includes('uutiskirje') && ['Uutiskirje lähtee', fmtTime(c.schedule.emailSendAt)],
+      c.channels && c.channels.length && ['Kanavat', c.channels.map(channelLabel).join(', ')],
+      goalLabel(c.goal) && ['Tavoite', goalLabel(c.goal)],
+      c.theme && ['Teema', c.theme],
+      ['Tila', badge(c.status)],
+      c.reason && ['Miksi kesken', c.reason],
+      ['Luotu', fmtDate(c.createdAt)],
+    ].filter(Boolean);
+    return h('dl', {}, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
+  }
+
+  function show(c) {
+    calState.sel = c.id;
+    detail.hidden = false;
+    detail.style.setProperty('--c', colors[c.who]);
+    detail.replaceChildren(h('h4', {}, campaignTitle(c)), detailRows(c), h('p', { style: 'margin:12px 0 0' }, h('a', { class: 'button', href: `#/k/${c.id}` }, 'Avaa kampanja')));
+    render(true);
+  }
+
+  function buildCal(a, b, title) {
+    const n = Math.round((b - a) / DAY_MS) + 1;
+    const root = h('div', { class: 'calwrap' });
+    const cal = h('div', { class: 'cal', style: `--n:${n};--minw:${120 + n * 18}px` });
+    root.append(cal);
+    cal.append(h('div', { class: 'cal-title' }, title));
+    const days = h('div', { class: 'days' });
+    for (let i = 0; i < n; i++) {
+      const t = a + i * DAY_MS;
+      const d = new Date(t);
+      const dow = d.getUTCDay();
+      const cls = [dow === 0 || dow === 6 ? 'wknd' : '', d.getUTCDate() === 1 || i === 0 ? 'mstart' : ''].filter(Boolean).join(' ');
+      days.append(h('div', { class: cls || null }, d.getUTCDate() === 1 || i === 0 ? [String(d.getUTCDate()), h('br'), MONTHS_FI[d.getUTCMonth()]] : String(d.getUTCDate())));
+    }
+    cal.append(h('div', { class: 'cal-head' }, h('div', {}), days));
+    const today = todayDay();
+    let any = false;
+    for (const w of brands) {
+      if (!on(w)) continue;
+      any = true;
+      const track = h('div', { class: 'track' });
+      const lane = h('div', { class: 'cal-lane' }, h('div', { class: 'lname' }, h('span', { class: 'bdot', style: `background:${colors[w]}` }), w), track);
+      // Kampanjat ja uutiskirjeiden lähetyspäivät (pyöreä merkki omalla rivillään, kuten arkistosivulla).
+      const mine = [];
+      for (const c of items.filter((x) => x.who === w)) {
+        if (inRange(c, a, b)) mine.push({ c, s: c.s, e: c.e });
+        const mail = c.schedule && c.schedule.emailSendAt && (c.channels || []).includes('uutiskirje') ? helsinkiDay(c.schedule.emailSendAt) : null;
+        if (mail !== null && mail >= a && mail <= b) mine.push({ c, s: mail, e: mail, mail: true });
+      }
+      mine.sort((x, y) => x.s - y.s || (x.mail ? 1 : -1));
+      const rows = [];
+      for (const it of mine) {
+        const c = it.c;
+        const s = Math.max(it.s, a);
+        const e = Math.min(it.e, b);
+        let r = 0;
+        while (rows[r] !== undefined && rows[r] >= s) r++;
+        rows[r] = it.mail ? s + DAY_MS : e;
+        const pos = `--c:${colors[w]};left:${((s - a) / DAY_MS / n) * 100}%;top:${8 + r * 26}px`;
+        if (it.mail) {
+          const label = `Uutiskirje lähtee ${fmtTime(c.schedule.emailSendAt)}: ${campaignTitle(c)}`;
+          track.append(h('button', { type: 'button', class: 'cal-mail' + (calState.sel === c.id ? ' sel' : ''), style: pos, title: label, 'aria-label': `${w}: ${label}`, onclick: () => show(c) }, '✉'));
+          continue;
+        }
+        const stopped = isStopped(c);
+        const range = c.noSchedule ? `luotu ${fiDay(c.s)}` : `${fiDay(c.s)}–${fiDay(c.e)}`;
+        const label = `${campaignTitle(c)} (${range})${stopped ? ` – jäi kesken: ${c.reason || ''}` : ''}`;
+        track.append(
+          h(
+            'button',
+            {
+              type: 'button',
+              class: ['cal-bar', stopped && 'stop', c.noSchedule && 'noend', calState.sel === c.id && 'sel'].filter(Boolean).join(' '),
+              style: `${pos};width:calc(${(((e - s) / DAY_MS + 1) / n) * 100}% - 2px)`,
+              title: label,
+              'aria-label': `${w}: ${label}`,
+              onclick: () => show(c),
+            },
+            stopped ? h('span', { class: 'bar-i', 'aria-hidden': 'true' }, 'i') : null,
+            campaignTitle(c)
+          )
+        );
+      }
+      track.style.minHeight = `${16 + Math.max(1, rows.length) * 26}px`;
+      if (today >= a && today <= b) track.append(h('div', { class: 'cal-today', style: `left:${((today - a) / DAY_MS / n) * 100 + (0.5 / n) * 100}%` }));
+      cal.append(lane);
+    }
+    if (!any) cal.append(h('div', { class: 'calempty' }, 'Valitse vähintään yksi brändi.'));
+    return root;
+  }
+
+  const campaignDays = (w, a, b) => {
+    const set = new Set();
+    for (const c of items) {
+      if (c.who !== w || isStopped(c)) continue;
+      for (let t = Math.max(c.s, a); t <= Math.min(c.e, b); t += DAY_MS) set.add(t);
+    }
+    return set.size;
+  };
+  const count = (w, a, b) => items.filter((c) => c.who === w && !isStopped(c) && inRange(c, a, b)).length;
+
+  function renderList(a, b) {
+    const rows = items.filter((c) => on(c.who) && inRange(c, a, b)).sort((x, y) => y.s - x.s);
+    if (!rows.length) {
+      listBox.replaceChildren(h('p', { class: 'calempty' }, 'Ei kampanjoita valitulla aikavälillä.'));
+      return;
+    }
+    listBox.replaceChildren(
+      ...rows.map((c) =>
+        h(
+          'details',
+          {},
+          h(
+            'summary',
+            {},
+            h('span', { class: 'date' }, fiDay(c.s)),
+            h('span', { class: 'who' }, h('span', { class: 'bdot', style: `background:${colors[c.who]}` }), c.who),
+            h('span', { class: 'theme' }, campaignTitle(c)),
+            h('span', { class: 'badges' }, badge(c.status), reasonDot(c.reason), h('span', { class: 'chev', 'aria-hidden': 'true' }, '›'))
+          ),
+          detailRows(c),
+          h('p', { style: 'margin:0;padding:0 16px 16px' }, h('a', { href: `#/k/${c.id}` }, 'Avaa kampanja →'))
+        )
+      )
+    );
+  }
+
+  function render(keepDetail) {
+    calState.from = from.value;
+    calState.to = to.value;
+    calState.cmp = cmp.checked;
+    const a = parseDay(from.value);
+    const b = parseDay(to.value);
+    if (!(a <= b) || Number.isNaN(a) || Number.isNaN(b)) {
+      cals.replaceChildren(h('div', { class: 'calempty' }, 'Alkupäivän pitää olla ennen loppupäivää.'));
+      listBox.replaceChildren();
+      return;
+    }
+    if ((b - a) / DAY_MS > 731) {
+      cals.replaceChildren(h('div', { class: 'calempty' }, 'Valitse enintään kahden vuoden aikaväli.'));
+      return;
+    }
+    cals.replaceChildren(buildCal(a, b, `${fiDay(a)} – ${fiDay(b)}`));
+    const pa = shiftYear(a, -1);
+    const pb = shiftYear(b, -1);
+    if (cmp.checked) cals.append(buildCal(pa, pb, `Edellinen vuosi: ${fiDay(pa)} – ${fiDay(pb)}`));
+    // Vieritä tämä päivä näkyviin ja pidä kalenterit samassa kohdassa.
+    const today = todayDay();
+    const frac = today >= a && today <= b ? (today - a) / (b - a + DAY_MS) : 0;
+    const wraps = [...cals.querySelectorAll('.calwrap')];
+    for (const wr of wraps) {
+      if (!keepDetail && wr.scrollWidth > wr.clientWidth && frac > 0) wr.scrollLeft = Math.max(0, 120 + frac * (wr.firstChild.scrollWidth - 120) - wr.clientWidth / 2);
+      wr.addEventListener('scroll', () => wraps.forEach((o) => o !== wr && Math.abs(o.scrollLeft - wr.scrollLeft) > 1 && (o.scrollLeft = wr.scrollLeft)));
+    }
+    cmpWrap.hidden = !cmp.checked;
+    if (cmp.checked) {
+      const ya = new Date(a).getUTCFullYear();
+      const yb = new Date(pa).getUTCFullYear();
+      cmpTable.replaceChildren(
+        h('thead', {}, h('tr', {}, h('th', {}), h('th', { class: 'num' }, `Kampanjoita ${ya}`), h('th', { class: 'num' }, 'Kampanjapäiviä'), h('th', { class: 'num' }, `Kampanjoita ${yb}`), h('th', { class: 'num' }, 'Kampanjapäiviä'), h('th', { class: 'num' }, 'Muutos (pv)'))),
+        h(
+          'tbody',
+          {},
+          brands.filter(on).map((w) => {
+            const x = campaignDays(w, a, b);
+            const y = campaignDays(w, pa, pb);
+            const dd = x - y;
+            return h('tr', {}, h('td', {}, h('span', { class: 'bdot', style: `background:${colors[w]}` }), w), h('td', { class: 'num' }, count(w, a, b)), h('td', { class: 'num' }, x), h('td', { class: 'num' }, count(w, pa, pb)), h('td', { class: 'num' }, y), h('td', { class: 'num' }, (dd > 0 ? '+' : '') + dd));
+          })
+        )
+      );
+    }
+    if (!keepDetail && calState.sel) {
+      const c = items.find((x) => x.id === calState.sel);
+      if (!c || !on(c.who) || !inRange(c, a, b)) {
+        calState.sel = null;
+        detail.hidden = true;
+      }
+    }
+    renderList(a, b);
+  }
+
+  render();
+  const pre = calState.sel && items.find((x) => x.id === calState.sel);
+  if (pre && on(pre.who)) show(pre);
+}
+
+// ---------- asetukset ----------
+
+async function showSettings() {
+  clear();
+  app.append(crumbs(['Etusivu', '#/'], ['Asetukset']), h('h1', {}, 'Asetukset'));
+  const drive = config.drive ? await api('/api/drive/status').catch(() => ({ configured: true, connected: false })) : { configured: false, connected: false };
+  const driveCard = h(
+    'section',
+    { class: 'card stack' },
+    h('h2', { style: 'margin-top:0' }, 'Google Drive'),
+    !drive.configured
+      ? h('p', { class: 'meta' }, 'Drive ei ole käytössä: palvelimelta puuttuu GOOGLE_CLIENT_ID tai GOOGLE_CLIENT_SECRET.')
+      : drive.connected
+        ? [
+            h('p', {}, `Yhdistetty${drive.email ? ` (${drive.email})` : ''}. Brändikansiot, logot ja ladatut kuvat luetaan ja tallennetaan Driveen.`),
+            h('div', { class: 'actions' }, h('a', { class: 'button', href: '/oauth/google/start' }, 'Yhdistä uudelleen')),
+          ]
+        : [h('p', {}, 'Ei yhdistetty. Drive tarvitaan brändin nimellä tehtäviin kampanjoihin, logoihin ja kuvien lataukseen.'), h('div', { class: 'actions' }, h('a', { class: 'button primary', href: '/oauth/google/start' }, 'Yhdistä Google Drive'))]
+  );
+  const brandsCard = h('section', { class: 'card stack' }, h('h2', { style: 'margin-top:0' }, 'Brändit'), h('p', { class: 'meta' }, 'Ladataan…'));
+  const agents = h(
+    'section',
+    { class: 'card stack' },
+    h('h2', { style: 'margin-top:0' }, 'Agentit'),
+    h(
+      'dl',
+      { class: 'kv' },
+      [
+        ['Zuckerberg', 'Facebook, Instagram ja Meta'],
+        ['Larry', 'Google-haku ja Display'],
+        ['Stefu', 'Uutiskirje: Custobar ja Brevo'],
+        ['John Dalton', config.dalton ? 'Sivutarkastaja' : 'Sivutarkastaja (ei käytössä: DALTON_URL puuttuu)'],
+      ].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])
+    ),
+    h('p', { class: 'meta' }, config.claudeMode === 'queue' ? 'Tekstit kirjoittaa Claude-ajo, joka käynnistyy uuden kampanjan luonnista.' : 'Tekstit kirjoitetaan Clauden rajapinnalla.')
+  );
+  const account = config.login
+    ? h('section', { class: 'card stack' }, h('h2', { style: 'margin-top:0' }, 'Kirjautuminen'), h('p', { class: 'meta' }, 'Kirjautuminen on voimassa 30 päivää tässä selaimessa. Salasanan vaihto (SITE_PASSWORD Renderissä) kirjaa kaikki selaimet ulos.'))
+    : h('section', { class: 'card stack' }, h('h2', { style: 'margin-top:0' }, 'Kirjautuminen'), h('p', { class: 'note' }, 'Sivustolla ei ole salasanaa (SITE_PASSWORD puuttuu), joten se on avoin kaikille, jotka tietävät osoitteen.'));
+  app.append(h('div', { class: 'stack' }, driveCard, brandsCard, agents, account));
+  try {
+    const { brands, driveError } = await api('/api/brands');
+    brandsCard.lastChild.remove();
+    if (driveError) brandsCard.append(h('p', { class: 'error' }, driveError));
+    if (!brands.length) brandsCard.append(h('p', { class: 'meta' }, 'Ei vielä brändejä. Brändikansiot tekee Toni (Brändin rakennuspalikat -taulukko).'));
+    else
+      brandsCard.append(
+        h('p', { class: 'meta' }, 'Nämä brändit voi valita Uusi kampanja -lomakkeella.'),
+        h(
+          'ul',
+          { class: 'list' },
+          brands.map((b) =>
+            h(
+              'li',
+              {},
+              h('div', {}, h('b', {}, b.name), h('div', { class: 'meta' }, [b.drive ? 'brändikansio Drivessa' : 'ei brändikansiota', b.campaigns ? `${b.campaigns} kampanja${b.campaigns > 1 ? 'a' : ''}` : ''].filter(Boolean).join(' · '))),
+              h('div', { class: 'actions' }, b.campaigns ? h('a', { href: '#/kampanjat?brandi=' + encodeURIComponent(b.name) }, 'Kampanjat') : null, h('a', { class: 'button', href: '#/?brandi=' + encodeURIComponent(b.name) }, 'Uusi kampanja'))
+            )
+          )
+        )
+      );
+  } catch (ex) {
+    brandsCard.lastChild.replaceWith(h('p', { class: 'error' }, ex.message));
+  }
+}
