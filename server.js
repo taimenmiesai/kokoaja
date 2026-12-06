@@ -255,9 +255,9 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
   app.get('/api/drive/logo', async (req, res) => {
     if (!drive) return res.status(404).json({ error: 'Google Drive ei ole käytössä.' });
     const brand = brandOf(req.query.target);
-    if (brand.length < 2) return res.json({ brand, logo: null });
+    if (brand.length < 2) return res.json({ brand, logo: null, logoOnDark: null });
     try {
-      res.json({ brand, logo: await drive.findLogo(brand) });
+      res.json({ brand, logo: await drive.findLogo(brand), logoOnDark: await drive.findLogo(brand, 'dark') });
     } catch (err) {
       driveErr(res, err);
     }
@@ -275,7 +275,9 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
       // Tyhjä reunus pois, jotta logo täyttää mainosten logopaikan.
       const trimmed = trimImage && /^image\/(png|webp|jpeg)$/.test(type) && data.length ? await trimImage(data, type).catch(() => null) : null;
       if (trimmed) ({ contentType: type, data } = trimmed);
-      res.json({ brand, logo: await drive.saveLogo(brand, type, data) });
+      // versio=tumma: valkoinen logo tummille taustoille
+      const variant = req.query.versio === 'tumma' ? 'dark' : 'main';
+      res.json({ brand, variant, logo: await drive.saveLogo(brand, type, data, variant) });
     } catch (err) {
       driveErr(res, err);
     }
@@ -318,7 +320,7 @@ async function main() {
   const claude = createClaude() || createQueueClaude();
   const dalton = createDalton({ baseUrl: process.env.DALTON_URL, password: process.env.DALTON_PASSWORD });
   const { collectProfile } = require('./lib/profile');
-  const { renderCreative, renderEmail, trimImage } = require('./lib/render');
+  const { renderCreative, renderEmail, trimImage, logoTone } = require('./lib/render');
   const { createDrive } = require('./lib/gdrive');
   const { collectBrandProfile } = require('./lib/brand');
   const publicUrl = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
@@ -329,7 +331,7 @@ async function main() {
     publicUrl,
     store,
   });
-  const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, trimImage, allowPrivate: ALLOW_PRIVATE, drive, collectBrandProfile });
+  const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, trimImage, logoTone, allowPrivate: ALLOW_PRIVATE, drive, collectBrandProfile });
   const routine = claude.mode === 'queue' ? createRoutine() : null;
   const auth = createAuth(process.env.SITE_PASSWORD);
   const app = createApp({ store, pipeline, routine, drive, trimImage, auth, info: { claude, dalton } });

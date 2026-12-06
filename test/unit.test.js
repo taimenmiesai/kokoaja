@@ -274,3 +274,35 @@ test('kuvan otsikon ja bannerin CTA:n pituus tarkistetaan', () => {
   assert.equal(by['Bannerin otsikko enintään 7 sanaa'], 'ok');
   assert.equal(by['Bannerin CTA 1–2 sanaa'], 'warn');
 });
+
+test('logon versio ja laatta valitaan taustan mukaan, minimikoko bannereissa', () => {
+  const { logoChoice, creativeHtml, SIZES } = require('../lib/creative');
+  const dark = { logo: 'tumma.png' };
+  const both = { logo: 'tumma.png', logoOnDark: 'valkoinen.png' };
+  const lightOnly = { logo: 'valkoinen.png', logoTone: 'light' };
+  // Vain tumma logo: tummalla pohjalla ja kuvan päällä vaalea laatta
+  assert.deepEqual(logoChoice(dark, 'light'), { src: 'tumma.png', plate: null });
+  assert.deepEqual(logoChoice(dark, 'dark'), { src: 'tumma.png', plate: 'light' });
+  assert.deepEqual(logoChoice(dark, 'photo'), { src: 'tumma.png', plate: 'light' });
+  // Molemmat versiot: tummalla pohjalla valkoinen ilman laattaa
+  assert.deepEqual(logoChoice(both, 'dark'), { src: 'valkoinen.png', plate: null });
+  assert.deepEqual(logoChoice(both, 'light'), { src: 'tumma.png', plate: null });
+  // Vain vaalea logo: vaalealla pohjalla ja kuvan päällä tumma laatta
+  assert.deepEqual(logoChoice(lightOnly, 'light'), { src: 'valkoinen.png', plate: 'dark' });
+  assert.deepEqual(logoChoice(lightOnly, 'dark'), { src: 'valkoinen.png', plate: null });
+  assert.deepEqual(logoChoice({ logoOnDark: 'valkoinen.png' }, 'photo'), { src: 'valkoinen.png', plate: 'dark' });
+
+  const ad = { headline: 'Otsikko', sub: 's', callToAction: 'Osta', imageUrl: 'k.jpg', imageAlt: '' };
+  const ctx = { brand: { primary: '#2E7D5B', primaryDeep: '#225E44', onPrimary: '#fff', dark: '#111', light: '#F5F5F0', text: '#222', fontHeading: 'Inter', fontBody: 'Inter' }, brandName: 'B', domain: 'a.fi', ...both };
+  const fb = creativeHtml(ad, 'facebook', ctx);
+  assert.ok(fb.includes('src="valkoinen.png"'), 'FB:n tummalla pohjalla valkoinen logo');
+  assert.ok(creativeHtml(ad, 'instagram_square', ctx).includes('src="tumma.png"'), 'kuvan päällä tumma logo laatalla');
+  for (const f of Object.keys(SIZES).filter((k) => k.startsWith('banner_') && k !== 'banner_320x50')) {
+    const [w, h] = SIZES[f];
+    const html = creativeHtml(ad, f, ctx);
+    const m = html.match(/class="cr-brand[^"]*" style="height:(\d+)px;[^"]*padding:(\d+)px/);
+    assert.ok(m, f);
+    const inner = Number(m[1]) - 2 * Number(m[2]);
+    assert.ok(inner >= Math.max(28, Math.round(Math.min(w, h) * 0.16)), `${f}: logo ${inner}px liian pieni`);
+  }
+});
