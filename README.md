@@ -36,6 +36,10 @@ Mitään ei julkaista Metaan, Googleen, Custobariin eikä Brevoon. Kaikki materi
 
 Kampanjat ajetaan yksi kerrallaan, ja jonossa voi olla enintään kolme.
 
+## Mainoskuvien asettelu
+
+Bannerit ja muut mainoskuvat noudattavat [bannerien asetteluohjetta](docs/bannerien-asettelu.md): logo kulmassa, otsikko enintään 7 sanaa, yksi vahva kuva ja erottuva CTA. Asettelu riippuu koosta (vaaka, neliö tai pysty).
+
 ## Kuvapankki
 
 Lomakkeelle voi antaa valinnaisen Google Drive -kansion. Silloin mainosten ja uutiskirjeen kuvat haetaan kansiosta eikä sivustolta (teksti, värit ja logo tulevat yhä sivustolta).

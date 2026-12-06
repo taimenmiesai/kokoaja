@@ -4,6 +4,8 @@ Kun palvelimella ei ole `ANTHROPIC_API_KEY`-muuttujaa, kokoaja jättää kampanj
 
 Yhdessä kampanjassa on enintään neljä tehtävää peräkkäin: `strategia`, `zuckerberg`, `larry` ja `stefu`. Valitsematta jätettyjen kanavien tehtäviä ei tule. Seuraava tehtävä ilmestyy vasta, kun edellinen on käsitelty ja kuvat tehty, yleensä alle kahdessa minuutissa. Rungon jälkeen kampanja pysähtyy käyttäjän hyväksyntään (runko ja sivuprofiili). Luo uusi tuo uuden `strategia`-tehtävän, ja sivuprofiilin hyväksyntä tuo seuraavat tehtävät. Molemmat käynnistävät ajon uudelleen, jos se ei ole käynnissä.
 
+Kuvatekstien säännöt (bannerien asetteluohje, [docs/bannerien-asettelu.md](docs/bannerien-asettelu.md)) tulevat tehtävän `system`-tekstissä, joten ajon ei tarvitse lukea ohjetta erikseen.
+
 ## Käynnistys uudesta kampanjasta
 
 Tehtävällä ei ole aikataulua. Kokoaja käynnistää sen API-käynnistimellä aina, kun sivulla luodaan kampanja, ellei ajo ole jo käynnissä (ajo on hakenut tehtäviä viimeisen 3 minuutin aikana tai se käynnistettiin alle 5 minuuttia sitten). Käynnissä oleva ajo hakee myös uudet kampanjat, koska se jatkaa, kunnes jono on tyhjä.
