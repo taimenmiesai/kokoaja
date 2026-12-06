@@ -11,6 +11,8 @@ const { createPipeline } = require('./lib/pipeline');
 const { createRoutine } = require('./lib/routine');
 const { GOALS } = require('./lib/agents');
 const { createAuth } = require('./lib/auth');
+const BS = require('./lib/brandSettings');
+const { brandDefaults } = require('./lib/brand');
 const { DriveError, brandFromUrl, MAX_UPLOAD } = require('./lib/gdrive');
 const { CHANNELS, TEMPLATES, IMAGE_SIZES, parseOptions, OptionsError, defaultSchedule, isoToHelsinki } = require('./lib/options');
 
@@ -49,7 +51,7 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use((req, res, next) => (req.path.startsWith('/api/tasks/') ? next() : express.json({ limit: '20kb' })(req, res, next)));
+  app.use((req, res, next) => (req.path.startsWith('/api/tasks/') || req.path === '/api/brand-settings' ? next() : express.json({ limit: '20kb' })(req, res, next)));
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -243,7 +245,48 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
     }
     for (const c of await store.list(500)) if (c.brand) add(c.brand, 'campaign');
     const brands = [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'fi'));
+    for (const b of brands) {
+      const saved = await store.getSetting(BS.settingKey(b.name));
+      b.edited = Boolean(saved && !BS.isEmpty(saved));
+    }
     res.json({ brands, driveError });
+  });
+
+  // Brändin omat määritykset (Asetukset → Brändit → Muokkaa). Tallennetaan kokoajan tietokantaan;
+  // Driven taulukon arvot palautetaan esitäyttöä varten.
+  app.get('/api/brand-settings', async (req, res) => {
+    const name = brandOf(req.query.name);
+    if (name.length < 2) return res.status(400).json({ error: 'Anna brändin nimi.' });
+    const saved = (await store.getSetting(BS.settingKey(name))) || null;
+    // lite: vain tallennetut määritykset (Uusi kampanja -lomakkeen kohdesivut), ei Drive-hakua.
+    if (req.query.lite) return res.json({ name, saved });
+    let defaults = null;
+    let driveError = null;
+    let logos = null;
+    if (drive) {
+      try {
+        if ((await drive.status()).connected) {
+          defaults = await brandDefaults(drive, name).catch((err) => {
+            if (err instanceof DriveError && err.status === 404) return null; // ei brändikansiota
+            throw err;
+          });
+          logos = { logo: await drive.findLogo(name), logoOnDark: await drive.findLogo(name, 'dark') };
+        }
+      } catch (err) {
+        if (!(err instanceof DriveError)) throw err;
+        driveError = err.message;
+      }
+    }
+    res.json({ name, saved, defaults, logos, driveError, roles: BS.ROLES, limits: BS.LIMITS });
+  });
+
+  app.put('/api/brand-settings', express.json({ limit: '200kb' }), async (req, res) => {
+    const name = brandOf(req.query.name);
+    if (name.length < 2) return res.status(400).json({ error: 'Anna brändin nimi.' });
+    const { settings, errors } = BS.sanitize(req.body || {});
+    const empty = BS.isEmpty(settings);
+    await store.setSetting(BS.settingKey(name), empty ? null : { ...settings, name, updatedAt: new Date().toISOString() });
+    res.json({ name, saved: empty ? null : settings, errors });
   });
 
   app.get('/api/drive/status', async (req, res) => {

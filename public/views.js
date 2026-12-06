@@ -756,8 +756,8 @@ async function showSettings() {
             h(
               'li',
               {},
-              h('div', {}, h('b', {}, b.name), h('div', { class: 'meta' }, [b.drive ? 'brändikansio Drivessa' : 'ei brändikansiota', b.campaigns ? `${b.campaigns} kampanja${b.campaigns > 1 ? 'a' : ''}` : ''].filter(Boolean).join(' · '))),
-              h('div', { class: 'actions' }, b.campaigns ? h('a', { href: '#/kampanjat?brandi=' + encodeURIComponent(b.name) }, 'Kampanjat') : null, h('a', { class: 'button', href: '#/?brandi=' + encodeURIComponent(b.name) }, 'Uusi kampanja'))
+              h('div', {}, h('b', {}, b.name), h('div', { class: 'meta' }, [b.drive ? 'brändikansio Drivessa' : 'ei brändikansiota', b.edited ? 'omat määritykset' : '', b.campaigns ? `${b.campaigns} kampanja${b.campaigns > 1 ? 'a' : ''}` : ''].filter(Boolean).join(' · '))),
+              h('div', { class: 'actions' }, b.campaigns ? h('a', { href: '#/kampanjat?brandi=' + encodeURIComponent(b.name) }, 'Kampanjat') : null, h('a', { class: 'button', href: '#/asetukset/brandi?nimi=' + encodeURIComponent(b.name) }, 'Muokkaa'), h('a', { class: 'button', href: '#/?brandi=' + encodeURIComponent(b.name) }, 'Uusi kampanja'))
             )
           )
         )
