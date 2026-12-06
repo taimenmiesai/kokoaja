@@ -72,6 +72,15 @@ Osoitekenttään voi kirjoittaa brändin nimen (esim. `Uittokalusto`). Silloin k
 - Logo (tiedostonimessä "logo") ja kansion kuvat. Mainossarjat-kansioiden vanhoja mainoksia ei käytetä.
 - Sivustoa ei lueta eikä Dalton tarkasta sitä. Mainokset ohjaavat kohdelinkkiin tai, jos sitä ei anneta, brändin tiedoista löytyvään sivustoon (esim. "uittokalusto.fi").
 
+## Navigaatio, kampanjat ja kalenteri
+
+Yläpalkissa: Uusi kampanja · Kampanjat (alavalikossa brändit ja arkistoidut) · Kalenteri · Asetukset · Kirjaudu ulos. Mobiilissa valikko aukeaa ☰-painikkeesta.
+
+- **Kampanjat**: ruksi kampanjat ja valitse *Arkistoi* tai *Poista*. Arkistoitu piiloutuu listasta ja kalenterista ja on palautettavissa. Poisto vaatii vahvistuksen ja poistaa kampanjan ja sen tiedostot kokoajan tietokannasta. Videoita sisältäviä kampanjoita ei poisteta, eikä Drive-kansioihin kosketa.
+- **Kalenteri** (malli: kilpailijavertailun kampanja-arkisto): kalenteri- ja listanäkymä, rivi ja väri brändeittäin, valmiit aikavälit tai oma, vertailu edelliseen vuoteen. Palkki kulkee kampanja-ajan mukaan, ✉ on uutiskirjeen lähetyspäivä. Kesken jääneissä on i-pallero, josta näkee syyn.
+- **Brändin valinta**: lomakkeen "Valitse olemassa oleva brändi" listaa Driven brändikansiot (kansiot, joissa on Brändin rakennuspalikat -taulukko) ja aiempien kampanjoiden brändit.
+- **Kirjautuminen** (SITE_PASSWORD): kirjautumisen jälkeen palataan näkymään, jota yritettiin avata.
+
 ## Google Drive -yhteys
 
 Brändin nimellä tehtävät kampanjat ja kuvien lataus käyttävät käyttäjän omaa Google-tiliä. Kertaluonteinen asetus:

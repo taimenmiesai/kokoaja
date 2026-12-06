@@ -22,6 +22,11 @@ function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+/** Kirjautumissivulle niin, että kirjautumisen jälkeen palataan samaan näkymään. */
+function toLogin() {
+  location.href = '/kirjaudu?next=' + encodeURIComponent('/' + location.hash);
+}
+
 async function api(path, opts = {}) {
   const res = await fetch(path, { headers: { 'content-type': 'application/json' }, ...opts });
   let body = null;
@@ -31,7 +36,7 @@ async function api(path, opts = {}) {
     body = null;
   }
   if (res.status === 401) {
-    location.href = '/kirjaudu';
+    toLogin();
     throw new Error('Kirjaudu sisään.');
   }
   if (!res.ok) throw new Error((body && body.error) || `Virhe ${res.status}`);
@@ -104,6 +109,31 @@ async function showHome() {
   clear();
   config = config || (await api('/api/config'));
   const url = h('input', { id: 'url', name: 'url', autocomplete: 'off', placeholder: 'esim. yritys.fi tai Uittokalusto', required: true });
+  // Brändilista: Driven brändikansiot ja brändit, joille kokoaja on jo tehnyt kampanjan.
+  const brandPick = h('select', { id: 'brandPick', 'aria-label': 'Valitse olemassa oleva brändi', class: 'brand-pick', hidden: true }, h('option', { value: '' }, 'Valitse olemassa oleva brändi…'));
+  brandPick.addEventListener('change', () => {
+    if (!brandPick.value) return;
+    url.value = brandPick.value;
+    url.dispatchEvent(new Event('input'));
+    brandPick.value = '';
+  });
+  const loadBrands = () =>
+    api('/api/brands')
+    .then(({ brands }) => {
+      if (!brands.length) return;
+      const drv = brands.filter((b) => b.drive);
+      const rest = brands.filter((b) => !b.drive);
+      const opt = (b) => h('option', { value: b.name }, b.name + (b.campaigns ? ` (${b.campaigns} kampanja${b.campaigns > 1 ? 'a' : ''})` : ''));
+      if (drv.length) brandPick.append(h('optgroup', { label: 'Brändikansiot Drivessa' }, drv.map(opt)));
+      if (rest.length) brandPick.append(h('optgroup', { label: 'Aiemmista kampanjoista' }, rest.map(opt)));
+      const pre = new URLSearchParams(location.hash.split('?')[1] || '').get('brandi');
+      if (pre && !url.value) {
+        url.value = pre;
+        url.dispatchEvent(new Event('input'));
+      }
+      brandPick.hidden = false;
+    })
+    .catch(() => {});
   const landing = h('input', { id: 'landingUrl', name: 'landingUrl', type: 'url', inputmode: 'url', autocomplete: 'off', placeholder: 'https://yritys.fi/kampanja' });
   // Google Drive: yhteyden tila ja kuvien lataus
   const drive = config.drive ? await api('/api/drive/status').catch(() => ({ configured: true, connected: false })) : { configured: false, connected: false };
@@ -258,8 +288,8 @@ async function showHome() {
     h('p', { class: 'meta' }, 'Syötä sivuston osoite tai brändin nimi. Brändin nimellä kampanja tehdään Driveen tallennetuista brändin tiedoista (Brändin rakennuspalikat, raportit, logo ja kuvat). Agentit tekevät kampanjarakenteen, Meta- ja Google-mainokset, ja uutiskirjeen sivuston omalla ilmeellä. Mitään ei julkaista.'),
     h(
       'div',
-      { class: 'row' },
-      h('div', {}, h('label', { for: 'url' }, 'Sivuston osoite tai brändin nimi'), url),
+      { class: 'row', style: 'align-items:start' },
+      h('div', {}, h('label', { for: 'url' }, 'Sivuston osoite tai brändin nimi'), url, brandPick),
       h('div', {}, h('label', { for: 'theme' }, 'Teema ', h('span', { class: 'hint' }, '(valinnainen)')), theme),
       h('div', {}, h('label', { for: 'goal' }, 'Tavoite'), goal)
     ),
@@ -309,6 +339,7 @@ async function showHome() {
     h('div', { class: 'actions' }, btn)
   );
   url.addEventListener('input', () => ((err.hidden = true), syncFiles(), lookupLogo()));
+  loadBrands();
   for (const f of [logoMain, logoDark]) f.input.addEventListener('change', () => ((err.hidden = true), syncLogo()));
   theme.addEventListener('input', syncFiles);
   files.addEventListener('change', () => ((err.hidden = true), syncFiles()));
@@ -354,7 +385,7 @@ async function showHome() {
       for (const [f, versio, file] of logos) {
         btn.textContent = 'Tallennetaan logo…';
         const r = await fetch('/api/drive/logo?target=' + encodeURIComponent(url.value.trim()) + (versio ? '&versio=' + versio : ''), { method: 'POST', headers: { 'content-type': file.type }, body: file });
-        if (r.status === 401) location.href = '/kirjaudu';
+        if (r.status === 401) toLogin();
         if (!r.ok) throw new Error(`Logo: ${((await r.json().catch(() => null)) || {}).error || 'lataus epäonnistui'}`);
         f.input.value = '';
       }
@@ -365,7 +396,7 @@ async function showHome() {
         for (const [i, f] of chosen.entries()) {
           btn.textContent = `Ladataan kuvia ${i + 1}/${chosen.length}…`;
           const r = await fetch(`/api/drive/folders/${encodeURIComponent(folder.id)}/files?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'content-type': f.type || 'image/jpeg' }, body: f });
-          if (r.status === 401) location.href = '/kirjaudu';
+          if (r.status === 401) toLogin();
           if (!r.ok) throw new Error(`${f.name}: ${((await r.json().catch(() => null)) || {}).error || 'lataus epäonnistui'}`);
         }
         payload.uploadFolder = folder.id;
@@ -392,39 +423,10 @@ async function showHome() {
     }
   });
 
-  const listCard = h('section', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Kampanjat'), h('p', { class: 'meta' }, 'Ladataan…'));
-  const logout = config.login
-    ? h('p', { class: 'hint', style: 'text-align:right' }, h('button', { type: 'button', class: 'link', onclick: async () => { await fetch('/api/logout', { method: 'POST' }); location.href = '/kirjaudu'; } }, 'Kirjaudu ulos'))
-    : null;
-  app.append(form, h('div', { style: 'height:20px' }), listCard, logout);
+  app.append(form);
   url.focus();
-
-  const { campaigns } = await api('/api/campaigns');
-  listCard.lastChild.remove();
-  if (!campaigns.length) {
-    listCard.append(h('p', { class: 'empty' }, 'Ei vielä kampanjoita. Syötä osoite yllä, niin ensimmäinen syntyy parissa minuutissa.'));
-    return;
-  }
-  listCard.append(
-    h(
-      'ul',
-      { class: 'list' },
-      campaigns.map((c) =>
-        h(
-          'li',
-          {},
-          h(
-            'div',
-            {},
-            h('a', { href: `#/k/${c.id}` }, c.title || c.brand || c.url),
-            h('div', { class: 'meta' }, [c.brand ? `brändi: ${c.brand}` : c.url, c.theme && `teema: ${c.theme}`, fmtDate(c.createdAt)].filter(Boolean).join(' · '))
-          ),
-          badge(c.status)
-        )
-      )
-    )
-  );
 }
+
 
 // ---------- kampanja ----------
 
@@ -435,14 +437,15 @@ async function showCampaign(id, tab) {
     c = await api(`/api/campaigns/${encodeURIComponent(id)}`);
   } catch (ex) {
     clear();
-    app.append(h('p', { class: 'error' }, ex.message), h('a', { href: '#/' }, 'Takaisin etusivulle'));
+    app.append(h('p', { class: 'error' }, ex.message), h('a', { href: '#/kampanjat' }, 'Takaisin kampanjoihin'));
     return;
   }
   const keepScroll = window.scrollY;
   clear();
   app.append(
-    h('p', {}, h('a', { href: '#/' }, '← Kaikki kampanjat')),
+    crumbs(['Etusivu', '#/'], ['Kampanjat', '#/kampanjat'], [brandOf(c), '#/kampanjat?brandi=' + encodeURIComponent(brandOf(c))], [c.title || c.brand || c.url]),
     h('h1', {}, c.title || c.brand || c.url),
+    c.archived ? h('p', { class: 'note' }, 'Kampanja on arkistoitu. ', h('a', { href: '#/kampanjat?arkisto=1' }, 'Arkistoidut kampanjat')) : null,
     h('p', { class: 'meta' }, [c.url, c.brand && `brändin tiedot Drivesta (${(c.brandFolder && c.brandFolder.name) || c.brand})`, c.landingUrl && `kohdelinkki ${c.landingUrl}`, c.theme && `teema: ${c.theme}`, c.imageBank && 'kuvat kuvapankista', c.uploadFolder && `ladatut kuvat: ${c.uploadFolder.path}`, config && (config.goals.find((g) => g.key === c.goal) || {}).label, fmtDate(c.createdAt)].filter(Boolean).join(' · ')),
     h('p', { class: 'meta' }, [`Kanavat: ${channelsOf(c).map(channelLabel).join(', ')}`, c.schedule && `Kampanja-aika: ${scheduleText(c.schedule)}`].filter(Boolean).join(' · ')),
     h(
@@ -451,7 +454,7 @@ async function showCampaign(id, tab) {
       STEP_ORDER.filter((k) => c.steps[k]).map((k) => c.steps[k]).map((s) => h('div', { class: 'step' }, h('b', {}, s.label), h('div', { class: 'meta' }, s.desc), badge(s.status), s.note ? h('div', { class: 'meta' }, s.note) : null))
     )
   );
-  if (c.error) app.append(h('p', { class: 'error', style: 'margin-top:16px', role: 'alert' }, c.error));
+  if (c.error) app.append(h('p', { class: 'error', style: 'margin-top:16px', role: 'alert' }, h('b', {}, c.status === 'stopped' ? 'Miksi pysäytetty: ' : 'Miksi jäi kesken: '), c.error));
   if (c.status === 'running') {
     app.append(h('p', { class: 'meta', style: 'margin-top:16px' }, 'Kampanja syntyy. Tämä kestää yleensä 2–5 minuuttia. Sivu päivittyy itsestään.'));
     pollTimer = setTimeout(() => showCampaign(id, tab), 3000);
@@ -942,9 +945,20 @@ function viewChecks(c) {
 async function route() {
   try {
     config = config || (await api('/api/config'));
-    const m = location.hash.match(/^#\/k\/([\w-]+)(?:\/(\w+))?/);
+    nav.init();
+    const hash = location.hash || '#/';
+    const params = new URLSearchParams(hash.split('?')[1] || '');
+    const m = hash.match(/^#\/k\/([\w-]+)(?:\/(\w+))?/);
+    const page = (hash.match(/^#\/([a-z]*)/) || [])[1] || '';
+    nav.mark(m || page === 'kampanjat' ? 'kampanjat' : page === 'kalenteri' ? 'kalenteri' : page === 'asetukset' ? 'asetukset' : 'uusi');
     if (m) await showCampaign(m[1], m[2]);
-    else await showHome();
+    else if (page === 'kampanjat') await showCampaigns(params);
+    else if (page === 'kalenteri') await showCalendar();
+    else if (page === 'asetukset') await showSettings();
+    else {
+      await showHome();
+      loadCampaigns().catch(() => {});
+    }
   } catch (ex) {
     clear();
     app.append(h('p', { class: 'error', role: 'alert' }, ex.message));

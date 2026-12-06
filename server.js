@@ -3,7 +3,7 @@
 const path = require('node:path');
 const express = require('express');
 const { parseUserUrl, checkHost, UrlError } = require('./lib/urlguard');
-const { createStore } = require('./lib/store');
+const { createStore, hasVideos } = require('./lib/store');
 const { createDalton } = require('./lib/dalton');
 const { createClaude } = require('./lib/claude');
 const { createQueueClaude } = require('./lib/queue');
@@ -174,6 +174,28 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
     res.json({ campaigns: await store.list(200) });
   });
 
+  // Siivous: arkistointi piilottaa kampanjan listasta ja kalenterista, poisto poistaa sen kokoajan
+  // tietokannasta. Drive-kansioihin ei kosketa, eikä videoita sisältäviä kampanjoita poisteta.
+  app.post('/api/campaigns/:id/archive', async (req, res) => {
+    const c = await store.get(req.params.id);
+    if (!c) return res.status(404).json({ error: 'Kampanjaa ei löytynyt.' });
+    const on = (req.body || {}).archived !== false;
+    if (on && (c.status === 'running' || c.status === 'waiting')) return res.status(409).json({ error: 'Kampanja on vielä kesken. Arkistoi se, kun luonti on päättynyt.' });
+    c.archived = on;
+    c.archivedAt = on ? new Date().toISOString() : null;
+    await store.save(c);
+    res.json({ ok: true, archived: on });
+  });
+
+  app.delete('/api/campaigns/:id', async (req, res) => {
+    const c = await store.get(req.params.id);
+    if (!c) return res.status(404).json({ error: 'Kampanjaa ei löytynyt.' });
+    if (c.status === 'running' || c.status === 'waiting') return res.status(409).json({ error: 'Kampanja on vielä kesken, joten sitä ei voi poistaa.' });
+    if (hasVideos(c)) return res.status(409).json({ error: 'Kampanjassa on videoita, joita ei poisteta. Voit arkistoida sen.' });
+    await store.remove(c.id);
+    res.json({ ok: true });
+  });
+
   app.get('/api/campaigns/:id', async (req, res) => {
     const c = await store.get(req.params.id);
     if (!c) return res.status(404).json({ error: 'Kampanjaa ei löytynyt.' });
@@ -198,6 +220,31 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
     if (err instanceof DriveError) return res.status(err.status).json({ error: err.message });
     throw err;
   };
+
+  // Brändilista lomakkeelle: Driven brändikansiot ja brändit, joille on jo tehty kampanja.
+  app.get('/api/brands', async (req, res) => {
+    const byName = new Map();
+    const add = (name, source, id = null) => {
+      const key = String(name || '').trim().toLowerCase().replace(/\s+(oy|oyj|ab|ky|tmi|ltd)$/, '');
+      if (!key) return;
+      const old = byName.get(key) || { name: String(name).trim(), drive: false, campaigns: 0 };
+      if (source === 'drive') Object.assign(old, { drive: true, folderId: id, name: String(name).trim() });
+      else old.campaigns++;
+      byName.set(key, old);
+    };
+    let driveError = null;
+    if (drive) {
+      try {
+        if ((await drive.status()).connected) for (const b of await drive.listBrands()) add(b.name, 'drive', b.id);
+      } catch (err) {
+        if (!(err instanceof DriveError)) throw err;
+        driveError = err.message;
+      }
+    }
+    for (const c of await store.list(500)) if (c.brand) add(c.brand, 'campaign');
+    const brands = [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'fi'));
+    res.json({ brands, driveError });
+  });
 
   app.get('/api/drive/status', async (req, res) => {
     if (!drive) return res.json({ configured: false, connected: false });
