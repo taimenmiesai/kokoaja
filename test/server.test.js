@@ -38,7 +38,7 @@ async function start(t, opts = {}) {
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   const req = (p, init = {}) => fetch(base + p, { ...init, headers: { 'content-type': 'application/json', ...(init.headers || {}) } });
-  return { req, started, reviews };
+  return { req, started, reviews, store };
 }
 
 test('rajapinta toimii ilman kirjautumista', async (t) => {
@@ -221,4 +221,35 @@ test('brändilista yhdistää Driven brändikansiot ja aiempien kampanjoiden br�
   });
   const { brands } = await (await fetch(`http://127.0.0.1:${server.address().port}/api/brands`)).json();
   assert.deepEqual(brands.map((b) => [b.name, b.drive, b.campaigns]), [['Ahven Ab', true, 0], ['Happy Angler', false, 1], ['Uittokalusto Oy', true, 1]]);
+});
+
+test('tuotemainos: osoite pakollinen, brändi välitetään ja taustakuvan lataus tarkistusvaiheessa', async (t) => {
+  const { req, started, reviews, store } = await start(t);
+  let r = await req('/api/campaigns', { method: 'POST', body: JSON.stringify({ kind: 'tuote', url: 'Happy Angler' }) });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /tuotesivun osoite/);
+  r = await req('/api/campaigns', { method: 'POST', body: JSON.stringify({ kind: 'tuote', url: 'kauppa.example/products/kela', brand: '  Happy  Angler ', theme: 'ohitetaan', landingUrl: 'https://muu.example/' }) });
+  assert.equal(r.status, 202);
+  const input = started.at(-1);
+  assert.deepEqual([input.kind, input.brandKey, input.theme, input.landingUrl], ['tuote', 'Happy Angler', '', null]);
+
+  // Lataus vain, kun tuotetiedot odottavat tarkistusta.
+  const img = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  r = await req('/api/campaigns/kampanja01/background', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: img });
+  assert.equal(r.status, 409);
+  const c = await store.get('kampanja01');
+  Object.assign(c, { kind: 'tuote', status: 'review', review: 'tuote', product: { name: 'Kela', price: 10 } });
+  await store.save(c);
+  r = await req('/api/campaigns/kampanja01/background', { method: 'POST', headers: { 'content-type': 'image/gif' }, body: img });
+  assert.equal(r.status, 400);
+  r = await req('/api/campaigns/kampanja01/background?name=meri.jpg', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: img });
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(j.src, 'asset:kampanja01/tausta-1.jpg');
+  assert.deepEqual((await store.get('kampanja01')).product.uploadedBackgrounds, [j.src]);
+  assert.equal((await req(j.preview)).status, 200);
+
+  // Tarkistuksen tuotetiedot välitetään putkelle.
+  await req('/api/campaigns/kampanja01/review', { method: 'POST', body: JSON.stringify({ step: 'tuote', action: 'hyvaksy', product: { price: '9,90' } }) });
+  assert.deepEqual(reviews.at(-1).product, { price: '9,90' });
 });

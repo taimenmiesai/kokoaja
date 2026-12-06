@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 :root {
   --bg: #f6f6f3;
   --surface: #ffffff;
@@ -288,3 +289,15 @@ button.danger:hover:not(:disabled) { background: var(--bad-bg); }
 @media (max-width: 700px) {
   .brand-cols, .brand-cols.wide-first, .brand-cols.half { grid-template-columns: 1fr; }
 }
+
+/* Tuotemainos */
+.product-card { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.product-img { width: 220px; max-width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; border-radius: 8px; border: 1px solid var(--line, #ddd); }
+.product-card > .stack { flex: 1; min-width: 260px; }
+.product-prices { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 20px; margin: 4px 0; }
+.product-prices .pp-now { font-weight: 800; color: #D7141A; }
+.product-prices .pp-now.on-sale { background: #D7141A; color: #fff; padding: 2px 8px; border-radius: 3px; }
+.product-prices s { color: #6b6b6b; }
+.product-prices .pp-pct { background: #FFE01B; color: #1d1d1f; font-weight: 800; padding: 2px 8px; border-radius: 4px; }
+.profile-images .bg-none { height: 140px; border-radius: 6px; display: grid; place-items: center; background: var(--code); color: var(--muted, #666); font-size: 14px; }
+.profile-images input[name="p-image"] ~ *, .profile-images label:has(input[name="p-image"]) img { object-fit: contain; background: #fff; }
