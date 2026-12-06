@@ -53,6 +53,12 @@ Lomakkeelle voi antaa valinnaisen Google Drive -kansion. Silloin mainosten ja uu
 
 Kuvapankin alla voi valita kuvia omalta laitteelta (enintään 15, 20 Mt/kuva). Ne tallennetaan Driveen kansioon `Kokoaja/<brändi> - <teema> - <päivämäärä>` (esim. `Kokoaja/Uittokalusto - Kesä - 2026-12-05`). Kokoaja- ja kampanjakansio luodaan, jos niitä ei ole. Ladatut kuvat käytetään mainoksissa ensimmäisinä, sitten kuvapankki ja lopuksi sivuston tai brändikansion kuvat. Vaatii Google Drive -yhteyden.
 
+## Logon lataus
+
+Lomakkeella voi ladata brändin logon (PNG, SVG, JPG tai WebP; suositus läpinäkyvä PNG). Logo tallennetaan Driveen brändikansioon nimellä `Logo (ladattu).png`. Jos brändillä ei ole brändikansiota (tai siihen ei voi kirjoittaa), logo tallennetaan kansioon `Kokoaja/Logot` nimellä `<Brändi> - logo.png`. Brändi tunnistetaan osoitteesta (`www.puuverstas.fi` → Puuverstas) tai kirjoitetusta nimestä. Uusi lataus korvaa edellisen (vanha siirtyy roskakoriin).
+
+Ladattu logo muistetaan: saman brändin seuraavat kampanjat käyttävät sitä sivuston tai brändikansion logon sijaan, ja lomake näyttää sen, kun osoite tai nimi on kirjoitettu. Vaatii Google Drive -yhteyden.
+
 ## Brändin nimellä ilman osoitetta
 
 Osoitekenttään voi kirjoittaa brändin nimen (esim. `Uittokalusto`). Silloin kokoaja hakee Drivesta samannimisen brändikansion (esim. `Uittokalusto Oy`) ja tekee kampanjan sen tiedoista sekä teemasta ja tavoitteesta:

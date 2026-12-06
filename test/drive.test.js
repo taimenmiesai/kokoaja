@@ -25,7 +25,7 @@ function fakeGoogle() {
   const files = new Map();
   const add = (f) => {
     const id = f.id || `f${String(++n).padStart(10, '0')}`;
-    files.set(id, { trashed: false, parents: ['root'], ...f, id });
+    files.set(id, { trashed: false, parents: ['root'], createdTime: new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString(), ...f, id });
     return id;
   };
   const calls = [];
@@ -79,6 +79,10 @@ function fakeGoogle() {
     if ((m = u.pathname.match(/^\/drive\/v3\/files\/([^/]+)$/))) {
       const f = files.get(decodeURIComponent(m[1]));
       if (!f) return json({ error: { message: 'File not found' } }, 404);
+      if (method === 'PATCH') {
+        Object.assign(f, JSON.parse(opts.body));
+        return json({ id: f.id });
+      }
       if (u.searchParams.get('alt') === 'media') return new Response(f.data || Buffer.from('kuva'), { headers: { 'content-type': f.mimeType } });
       return json({ id: f.id, name: f.name, mimeType: f.mimeType, parents: f.parents, size: String((f.data || '').length), trashed: f.trashed });
     }
@@ -346,4 +350,74 @@ test('rajapinta: brändin nimi ei käy ilman Driveä', async (t) => {
   assert.equal(r.status, 400);
   assert.match((await r.json()).error, /Google Drive/);
   assert.deepEqual(await (await req('/api/drive/status')).json(), { configured: false, connected: false });
+});
+
+test('logo: tallennus brändikansioon tai Kokoaja/Logot, muistetaan ja korvataan', async (t) => {
+  const g = fakeGoogle();
+  const bf = brandFolder(g);
+  const { drive } = await connectedDrive(t, g);
+  assert.equal(await drive.findLogo('Puuverstas'), null, 'Tonin logo.svg ei ole ladattu logo');
+  await assert.rejects(drive.saveLogo('Puuverstas', 'application/pdf', Buffer.from('x')), /läpinäkyvä PNG/);
+
+  const a = await drive.saveLogo('Puuverstas', 'image/png', Buffer.from('png1'));
+  assert.equal(a.folder, 'Puuverstas Oy');
+  assert.equal(a.name, 'Logo (ladattu).png');
+  assert.deepEqual(g.files.get(a.id).parents, [bf]);
+  const b = await drive.saveLogo('Puuverstas', 'image/svg+xml', Buffer.from('<svg/>'));
+  assert.ok(g.files.get(a.id).trashed, 'edellinen ladattu logo roskakoriin');
+  assert.ok(!g.files.get(b.id).trashed);
+  assert.equal((await drive.findLogo('Puuverstas')).id, b.id);
+
+  // Ei brändikansiota: Kokoaja/Logot/<Brändi> - logo.png
+  const c = await drive.saveLogo('Happyangler', 'image/png', Buffer.from('png'));
+  assert.equal(c.folder, 'Kokoaja/Logot');
+  assert.equal(c.name, 'Happyangler - logo.png');
+  assert.equal((await drive.findLogo('Happyangler')).id, c.id);
+  assert.equal(await drive.findLogo('Muubrandi'), null);
+  // Logot-kansio ei ole brändikansio, eikä brändin nimellä löydy kampanjakansioita
+  await assert.rejects(drive.findBrandFolder('Happyangler'), /brändikansiota/);
+});
+
+test('kampanja käyttää brändille ladattua logoa', { timeout: 60_000 }, async (t) => {
+  const g = fakeGoogle();
+  const { drive, store } = await connectedDrive(t, g);
+  const saved = await drive.saveLogo('Puuverstas', 'image/png', Buffer.from('png'));
+  const ctxs = [];
+  const pipeline = createPipeline({
+    store,
+    claude: fakeClaude('https://puuverstas.example'),
+    dalton: { analyze: async () => ({ summary: 'ok', issues: [] }) },
+    collectProfile: async (url) => ({ url, title: 'Puuverstas', images: [{ src: 'https://puuverstas.example/a.jpg', alt: 'a' }], logo: 'https://puuverstas.example/sivun-logo.png', brand: {}, text: 'Tammihuonekalut', headings: [], nav: [] }),
+    renderCreative: async (ad) => {
+      ctxs.push(ad);
+      return Buffer.from('png');
+    },
+    renderEmail: async () => ({ desktop: Buffer.from('a'), mobile: Buffer.from('b') }),
+    drive,
+    collectBrandProfile,
+  });
+  const c = await approveAll(pipeline, pipeline.start({ url: 'https://www.puuverstas.example/', theme: '', goal: 'liikenne', channels: ['facebook'] }));
+  assert.equal(c.status, 'done', c.error);
+  assert.equal(c.profile.logo, saved.url);
+  assert.equal(c.checks.logo[0].status, 'ok');
+  assert.match(c.checks.logo[0].note, /Kokoaja\/Logot\/Puuverstas - logo\.png/);
+});
+
+test('rajapinta: logon tallennus ja haku brändin mukaan', async (t) => {
+  const g = fakeGoogle();
+  brandFolder(g);
+  const { drive } = await connectedDrive(t, g);
+  const { req } = await startServer(t, drive);
+  let r = await req('/api/drive/logo?target=' + encodeURIComponent('https://www.puuverstas.fi/'));
+  assert.deepEqual(await r.json(), { brand: 'Puuverstas', logo: null });
+  r = await req('/api/drive/logo?target=Puuverstas', { method: 'POST', headers: { 'content-type': 'image/png' }, body: Buffer.from('png') });
+  assert.equal(r.status, 200, await r.clone().text());
+  const saved = (await r.json()).logo;
+  assert.equal(saved.folder, 'Puuverstas Oy');
+  r = await req('/api/drive/logo?target=puuverstas.fi');
+  assert.equal((await r.json()).logo.id, saved.id, 'sama brändi osoitteella ja nimellä');
+  r = await req('/api/drive/logo?target=Puuverstas', { method: 'POST', headers: { 'content-type': 'image/gif' }, body: Buffer.from('gif') });
+  assert.equal(r.status, 400);
+  r = await req('/api/drive/logo?target=', { method: 'POST', headers: { 'content-type': 'image/png' }, body: Buffer.from('png') });
+  assert.equal(r.status, 400);
 });
