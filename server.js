@@ -43,7 +43,7 @@ async function checkedUrl(input, allowPrivate) {
   return url;
 }
 
-function createApp({ store, pipeline, routine = null, drive = null, auth = null, allowPrivate = ALLOW_PRIVATE, info = {} }) {
+function createApp({ store, pipeline, routine = null, drive = null, trimImage = null, auth = null, allowPrivate = ALLOW_PRIVATE, info = {} }) {
   const app = express();
   let queued = 0;
 
@@ -270,7 +270,12 @@ function createApp({ store, pipeline, routine = null, drive = null, auth = null,
     const brand = brandOf(req.query.target);
     if (brand.length < 2) return res.status(400).json({ error: 'Anna ensin sivuston osoite tai brändin nimi.' });
     try {
-      res.json({ brand, logo: await drive.saveLogo(brand, String(req.headers['content-type'] || '').split(';')[0].trim(), req.body) });
+      let type = String(req.headers['content-type'] || '').split(';')[0].trim();
+      let data = req.body;
+      // Tyhjä reunus pois, jotta logo täyttää mainosten logopaikan.
+      const trimmed = trimImage && /^image\/(png|webp|jpeg)$/.test(type) && data.length ? await trimImage(data, type).catch(() => null) : null;
+      if (trimmed) ({ contentType: type, data } = trimmed);
+      res.json({ brand, logo: await drive.saveLogo(brand, type, data) });
     } catch (err) {
       driveErr(res, err);
     }
@@ -313,7 +318,7 @@ async function main() {
   const claude = createClaude() || createQueueClaude();
   const dalton = createDalton({ baseUrl: process.env.DALTON_URL, password: process.env.DALTON_PASSWORD });
   const { collectProfile } = require('./lib/profile');
-  const { renderCreative, renderEmail } = require('./lib/render');
+  const { renderCreative, renderEmail, trimImage } = require('./lib/render');
   const { createDrive } = require('./lib/gdrive');
   const { collectBrandProfile } = require('./lib/brand');
   const publicUrl = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
@@ -324,10 +329,10 @@ async function main() {
     publicUrl,
     store,
   });
-  const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, allowPrivate: ALLOW_PRIVATE, drive, collectBrandProfile });
+  const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, trimImage, allowPrivate: ALLOW_PRIVATE, drive, collectBrandProfile });
   const routine = claude.mode === 'queue' ? createRoutine() : null;
   const auth = createAuth(process.env.SITE_PASSWORD);
-  const app = createApp({ store, pipeline, routine, drive, auth, info: { claude, dalton } });
+  const app = createApp({ store, pipeline, routine, drive, trimImage, auth, info: { claude, dalton } });
   app.listen(PORT, () => {
     console.log(`Kokoaja käynnissä portissa ${PORT}. Arkisto: ${store.kind}.`);
     if (claude.mode === 'queue') console.log('ANTHROPIC_API_KEY puuttuu: tekstit kirjoittaa ajastettu Claude-ajo (/api/tasks).');

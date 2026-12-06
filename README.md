@@ -55,7 +55,7 @@ Kuvapankin alla voi valita kuvia omalta laitteelta (enintään 15, 20 Mt/kuva). 
 
 ## Logon lataus
 
-Lomakkeella voi ladata brändin logon (PNG, SVG, JPG tai WebP; suositus läpinäkyvä PNG). Logo tallennetaan Driveen brändikansioon nimellä `Logo (ladattu).png`. Jos brändillä ei ole brändikansiota (tai siihen ei voi kirjoittaa), logo tallennetaan kansioon `Kokoaja/Logot` nimellä `<Brändi> - logo.png`. Brändi tunnistetaan osoitteesta (`www.puuverstas.fi` → Puuverstas) tai kirjoitetusta nimestä. Uusi lataus korvaa edellisen (vanha siirtyy roskakoriin).
+Lomakkeella voi ladata brändin logon (PNG, SVG, JPG tai WebP; suositus läpinäkyvä PNG). Logo tallennetaan Driveen brändikansioon nimellä `Logo (ladattu).png`. Jos brändillä ei ole brändikansiota (tai siihen ei voi kirjoittaa), logo tallennetaan kansioon `Kokoaja/Logot` nimellä `<Brändi> - logo.png`. Brändi tunnistetaan osoitteesta (`www.puuverstas.fi` → Puuverstas) tai kirjoitetusta nimestä. Uusi lataus korvaa edellisen (vanha siirtyy roskakoriin). Logon ympäriltä rajataan tyhjä reunus (läpinäkyvä tai valkoinen) tallennettaessa, jotta logo täyttää mainosten logopaikan; aiemmin ladatut reunukselliset logot rajataan mainoksiin luonnin yhteydessä.
 
 Ladattu logo muistetaan: saman brändin seuraavat kampanjat käyttävät sitä sivuston tai brändikansion logon sijaan, ja lomake näyttää sen, kun osoite tai nimi on kirjoitettu. Vaatii Google Drive -yhteyden.
 
