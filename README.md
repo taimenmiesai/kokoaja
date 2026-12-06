@@ -36,6 +36,16 @@ Mitään ei julkaista Metaan, Googleen, Custobariin eikä Brevoon. Kaikki materi
 
 Kampanjat ajetaan yksi kerrallaan, ja jonossa voi olla enintään kolme.
 
+## Arvostelumainos
+
+Etusivulla "Arvostelumainos" ja valinta *Yritysarvostelu* (verkkokaupan osoite) tai *Tuotearvostelu* (tuotesivun osoite). Kevyt tila kuten tuotemainos: ei runkoa, uutiskirjettä eikä sivutarkastusta.
+
+- Arvostelut luetaan sivulta (`lib/reviews.js`): Judge.me-kaupoista julkisesta widget-rajapinnasta (`api.judge.me`, enintään 300 uusinta), muilta sivuilta schema.org-arvostelut (JSON-LD tai mikrodata).
+- Ehdokkaiksi pääsevät vain 4–5 tähden arvostelut, joissa on vähintään 30 merkkiä tekstiä, jotka ovat enintään 24 kk vanhoja ja sivun kielellä, ja joissa ei ole yhteystietoja. Kritiikkiä sisältävät näytetään viimeisinä ja merkitään.
+- Käyttäjä valitsee 1–3 arvostelua; jokaisesta tulee oma mainosversio. Lainaus on sanatarkka: lyhentää saa vain jättämällä pois kokonaisia lauseita tai virkkeen alun tai lopun, ja poisto merkitään "…" (`validateQuote` tarkistaa). Meta-kuviin enintään 140 merkkiä, bannereihin 90.
+- Nimimerkki lyhennetään muotoon "Etunimi S.". Kokonaisarvio (keskiarvo ja määrä) näkyy kuvissa, ellei sitä piiloteta.
+- Kuvapohjat: `lib/reviewCreative.js`.
+
 ## Mainoskuvien asettelu
 
 Bannerit ja muut mainoskuvat noudattavat [bannerien asetteluohjetta](docs/bannerien-asettelu.md): logo kulmassa, otsikko enintään 7 sanaa, yksi vahva kuva ja erottuva CTA. Asettelu riippuu koosta (vaaka, neliö tai pysty).

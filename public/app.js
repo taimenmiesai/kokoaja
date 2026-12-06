@@ -113,17 +113,22 @@ async function showHome() {
   const brandPick = h('select', { id: 'brandPick', 'aria-label': 'Valitse olemassa oleva brändi', class: 'brand-pick', hidden: true }, h('option', { value: '' }, 'Valitse olemassa oleva brändi…'));
   // Tuotemainos: tuotesivun osoite ja valinnainen brändi (brändin määritykset ja logo).
   let kind = '';
+  // Arvostelumainos: yrityksen vai tuotteen arvostelut.
+  let reviewType = 'yritys';
+  const light = () => kind === 'tuote' || kind === 'arvostelu';
   try {
-    kind = localStorage.getItem('kokoaja.kind') === 'tuote' ? 'tuote' : '';
+    const k = localStorage.getItem('kokoaja.kind');
+    kind = ['tuote', 'arvostelu'].includes(k) ? k : '';
+    reviewType = localStorage.getItem('kokoaja.reviewType') === 'tuote' ? 'tuote' : 'yritys';
   } catch {
     // localStorage ei käytössä
   }
   const productBrand = h('input', { id: 'productBrand', name: 'productBrand', autocomplete: 'off', maxlength: '80', placeholder: 'esim. Happy Angler' });
   // Logon ja brändin määritysten nimi: tuotemainoksessa brändikenttä, muuten osoitekenttä.
-  const brandTarget = () => (kind === 'tuote' && productBrand.value.trim()) || url.value.trim();
+  const brandTarget = () => (light() && productBrand.value.trim()) || url.value.trim();
   brandPick.addEventListener('change', () => {
     if (!brandPick.value) return;
-    if (kind === 'tuote') {
+    if (light()) {
       productBrand.value = brandPick.value;
       productBrand.dispatchEvent(new Event('input'));
     } else {
@@ -296,22 +301,32 @@ async function showHome() {
   const sizeSet = h('fieldset', {}, h('legend', {}, 'Kuvakoot'), sizeGroups.map((g) => g.el));
 
   // Kampanjan tyyppi: tavallinen kampanja tai tuotemainos.
-  const kindRadios = [['', 'Kampanja'], ['tuote', 'Tuotemainos']].map(([value, label]) => {
+  const kindRadios = [['', 'Kampanja'], ['tuote', 'Tuotemainos'], ['arvostelu', 'Arvostelumainos']].map(([value, label]) => {
     const input = h('input', { type: 'radio', name: 'kind', id: `kind-${value || 'kampanja'}`, value, checked: kind === value });
     return { input, label: h('label', { class: 'check', for: input.id }, input, label) };
   });
   const kindSet = h('fieldset', { class: 'checks' }, h('legend', {}, 'Mitä tehdään?'), kindRadios.map((k) => k.label));
+  const typeRadios = [['yritys', 'Yritysarvostelu'], ['tuote', 'Tuotearvostelu']].map(([value, label]) => {
+    const input = h('input', { type: 'radio', name: 'reviewType', id: `rt-${value}`, value, checked: reviewType === value });
+    return { input, label: h('label', { class: 'check', for: input.id }, input, label) };
+  });
+  const typeSet = h('fieldset', { class: 'checks' }, h('legend', {}, 'Mitkä arvostelut?'), typeRadios.map((k) => k.label));
   const urlLabel = h('label', { for: 'url' });
   const kindHint = h('p', { class: 'hint' });
   const productBrandWrap = h('div', {}, h('label', { for: 'productBrand' }, 'Brändi ', h('span', { class: 'hint' }, '(valinnainen)')), productBrand, h('p', { class: 'hint' }, 'Brändin määritykset (värit, lauseet, kielletyt sanat) ja tallennettu logo haetaan tällä nimellä. Tyhjänä käytetään osoitteen verkkotunnusta.'));
   // Tuotemainoksen oletuskoot: Meta neliö, pysty ja story sekä Display 300×250, 728×90 ja 300×600.
   const PRODUCT_SIZES = ['facebook_square', 'facebook_portrait', 'facebook_story', 'instagram_square', 'instagram', 'story', 'banner_300x250', 'banner_728x90', 'banner_300x600'];
   const hideInProduct = [];
+  const kindButton = () => (kind === 'arvostelu' ? 'Luo arvostelumainos' : kind === 'tuote' ? 'Luo tuotemainos' : 'Luo kampanja');
   const applyKind = (first = false) => {
-    const product = kind === 'tuote';
-    urlLabel.textContent = product ? 'Tuotesivun osoite' : 'Sivuston osoite tai brändin nimi';
-    url.placeholder = product ? 'esim. https://kauppa.fi/products/tuote' : 'esim. yritys.fi tai Uittokalusto';
-    kindHint.textContent = product
+    const product = light();
+    const shopReviews = kind === 'arvostelu' && reviewType === 'yritys';
+    typeSet.hidden = kind !== 'arvostelu';
+    urlLabel.textContent = shopReviews ? 'Verkkokaupan osoite' : product ? 'Tuotesivun osoite' : 'Sivuston osoite tai brändin nimi';
+    url.placeholder = shopReviews ? 'esim. https://kauppa.fi' : product ? 'esim. https://kauppa.fi/products/tuote' : 'esim. yritys.fi tai Uittokalusto';
+    kindHint.textContent = kind === 'arvostelu'
+      ? `Sivulta haetaan ${shopReviews ? 'yrityksen' : 'tuotteen'} 4–5 tähden arvostelut (Judge.me tai sivun arvostelutiedot). Valitset 1–3 arvostelua ja tarkistat lainaukset, ja jokaisesta tulee oma mainosversio. Lainaukset ovat sanatarkkoja, ja alle tulee arvostelijan nimimerkki. Mitään ei julkaista.`
+      : kind === 'tuote'
       ? 'Tuotesivulta haetaan tuotteen nimi, hinnat (myös alennus), arvostelutähdet ja kuvat. Tarkistat ja korjaat ne ennen kuvien tekoa, ja voit lisätä taustakuvan ja oman tekstin. Mitään ei julkaista.'
       : 'Syötä sivuston osoite tai brändin nimi. Brändin nimellä kampanja tehdään Driveen tallennetuista brändin tiedoista (Brändin rakennuspalikat, raportit, logo ja kuvat). Agentit tekevät kampanjarakenteen, Meta- ja Google-mainokset, ja uutiskirjeen sivuston omalla ilmeellä. Mitään ei julkaista.';
     productBrandWrap.hidden = !product;
@@ -322,9 +337,20 @@ async function showHome() {
       else if (!first) news.checked = true;
     }
     if (!first || product) for (const [i, sz] of config.imageSizes.entries()) sizeBoxes[i].checked = product ? PRODUCT_SIZES.includes(sz.key) : sz.on;
-    btn.textContent = product ? 'Luo tuotemainos' : 'Luo kampanja';
+    btn.textContent = kindButton();
     sync();
   };
+  for (const t of typeRadios) {
+    t.input.addEventListener('change', () => {
+      reviewType = t.input.value;
+      try {
+        localStorage.setItem('kokoaja.reviewType', reviewType);
+      } catch {
+        // localStorage ei käytössä
+      }
+      applyKind();
+    });
+  }
   for (const k of kindRadios) {
     k.input.addEventListener('change', () => {
       kind = k.input.value;
@@ -373,8 +399,8 @@ async function showHome() {
   if (newsLabel >= 0) hideInProduct.push(chLabels[newsLabel]);
   const syncBankHint = () => {
     bankHint.textContent =
-      kind === 'tuote'
-        ? 'Tuotemainoksessa kuvapankin kuvat ovat valittavina taustakuviksi tuotetietojen tarkistuksessa. Kansio pitää jakaa "Kaikki, joilla on linkki" -oikeudella.'
+      light()
+        ? 'Tuote- ja arvostelumainoksessa kuvapankin kuvat ovat valittavina taustakuviksi tarkistusvaiheessa. Kansio pitää jakaa "Kaikki, joilla on linkki" -oikeudella.'
         : 'Jos annat kansion, mainosten kuvat haetaan siitä eikä sivustolta. Kuvat valitaan teeman mukaan alikansioiden ja tiedostojen nimistä. Kansio pitää jakaa "Kaikki, joilla on linkki" -oikeudella.';
   };
   const form = h(
@@ -383,6 +409,7 @@ async function showHome() {
     h('h1', {}, 'Uusi kampanja'),
     driveNote,
     kindSet,
+    typeSet,
     kindHint,
     h(
       'div',
@@ -482,8 +509,9 @@ async function showHome() {
         f.input.value = '';
       }
       const payload = { url: url.value, landingUrl: landing.value.trim(), theme: theme.value, goal: goal.value, channels, start: start.value, end: end.value, imageBank: bank.value.trim() };
-      if (kind === 'tuote') Object.assign(payload, { kind: 'tuote', brand: productBrand.value.trim(), landingUrl: '', theme: '', goal: 'myynti' });
-      if (chosen.length && kind !== 'tuote') {
+      if (light()) Object.assign(payload, { kind, brand: productBrand.value.trim(), landingUrl: '', theme: '', goal: 'myynti' });
+      if (kind === 'arvostelu') payload.reviewType = reviewType;
+      if (chosen.length && !light()) {
         btn.textContent = 'Luodaan kansio…';
         const folder = await api('/api/drive/folders', { method: 'POST', body: JSON.stringify({ target: url.value, theme: theme.value }) });
         for (const [i, f] of chosen.entries()) {
@@ -512,7 +540,7 @@ async function showHome() {
         err.textContent = ex.message;
       err.hidden = false;
       btn.disabled = false;
-      btn.textContent = kind === 'tuote' ? 'Luo tuotemainos' : 'Luo kampanja';
+      btn.textContent = kindButton();
     }
   });
 
@@ -544,7 +572,7 @@ async function showCampaign(id, tab) {
     h(
       'div',
       { class: 'steps' },
-      STEP_ORDER.filter((k) => c.steps[k] && !(c.kind === 'tuote' && ['strategia', 'stefu', 'dalton'].includes(k))).map((k) => c.steps[k]).map((s) => h('div', { class: 'step' }, h('b', {}, s.label), h('div', { class: 'meta' }, s.desc), badge(s.status), s.note ? h('div', { class: 'meta' }, s.note) : null))
+      STEP_ORDER.filter((k) => c.steps[k] && !((c.kind === 'tuote' || c.kind === 'arvostelu') && ['strategia', 'stefu', 'dalton'].includes(k))).map((k) => c.steps[k]).map((s) => h('div', { class: 'step' }, h('b', {}, s.label), h('div', { class: 'meta' }, s.desc), badge(s.status), s.note ? h('div', { class: 'meta' }, s.note) : null))
     )
   );
   if (c.error) app.append(h('p', { class: 'error', style: 'margin-top:16px', role: 'alert' }, h('b', {}, c.status === 'stopped' ? 'Miksi pysäytetty: ' : 'Miksi jäi kesken: '), c.error));
@@ -572,12 +600,16 @@ async function showCampaign(id, tab) {
     app.append(reviewProduct(c));
     return;
   }
+  if (c.status === 'review' && c.review === 'arvostelu' && c.reviewAd) {
+    app.append(reviewReviews(c));
+    return;
+  }
   if (!c.strategy) return;
 
   const ch = channelsOf(c);
   const tabs = [
-    ['yhteenveto', 'Yhteenveto', () => (c.kind === 'tuote' ? viewProductSummary(c) : viewSummary(c))],
-    c.profile && c.kind !== 'tuote' && ['profiili', c.brand ? 'Brändiprofiili' : 'Sivuprofiili', () => viewProfile(c)],
+    ['yhteenveto', 'Yhteenveto', () => (c.kind === 'tuote' ? viewProductSummary(c) : c.kind === 'arvostelu' ? viewReviewSummary(c) : viewSummary(c))],
+    c.profile && c.kind !== 'tuote' && c.kind !== 'arvostelu' && ['profiili', c.brand ? 'Brändiprofiili' : 'Sivuprofiili', () => viewProfile(c)],
     (ch.includes('facebook') || ch.includes('instagram')) && ['meta', 'Meta', () => viewMeta(c)],
     (ch.includes('google_haku') || ch.includes('google_display')) && ['google', 'Google', () => viewGoogle(c)],
     ch.includes('uutiskirje') && ['uutiskirje', 'Uutiskirje', () => viewEmail(c)],
@@ -823,6 +855,190 @@ function reviewProduct(c) {
     productImgs.length ? imgGrid : h('p', { class: 'note' }, 'Kuvia ei löytynyt. Mainoksiin tulee brändin väripinta.'),
     h('h2', {}, 'Taustakuva'),
     h('div', { class: 'card stack' }, h('div', {}, h('label', { for: 'p-bgfile' }, 'Lataa taustakuva omalta koneelta'), bgFile, bgInfo), h('p', { class: 'hint' }, 'Taustakuvan päällä tuote on valkoisella kortilla, koska tuotekuvan taustaa ei poisteta.')),
+    bgGrid
+  );
+}
+
+// ---------- arvostelumainos ----------
+
+const reviewStars = (n) => '★'.repeat(Math.round(n || 0)) + '☆'.repeat(5 - Math.round(n || 0));
+const fiInt = (n) => new Intl.NumberFormat('fi-FI').format(n);
+const ratingLine = (r) => (r ? `${String(r.value).replace('.', ',')}/5, ${fiInt(r.count)} arvostelua` : '');
+const QUOTE_MAX = 140;
+
+/** Arvostelumainoksen yhteenveto: valitut lainaukset, nimimerkit ja kokonaisarvio. */
+function viewReviewSummary(c) {
+  const d = c.reviewAd || {};
+  const SRC = { judgeme: 'Judge.me-arvostelut', jsonld: 'sivun rakenteiset arvostelutiedot', mikrodata: 'sivun arvostelutiedot' };
+  return [
+    h(
+      'div',
+      { class: 'card stack' },
+      h('h2', { style: 'margin-top:0' }, d.type === 'tuote' ? `Tuotearvostelut: ${(c.product && c.product.name) || c.title}` : `Yritysarvostelut: ${c.title}`),
+      h(
+        'dl',
+        { class: 'kv' },
+        h('dt', {}, 'Sivu'),
+        h('dd', {}, h('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer' }, c.url)),
+        h('dt', {}, 'Lähde'),
+        h('dd', {}, `${SRC[d.source] || 'sivu'}${d.stats ? `, ${d.stats.total} luettu, ${d.stats.accepted} täytti ehdot` : ''}`),
+        d.rating ? [h('dt', {}, 'Kokonaisarvio'), h('dd', {}, ratingLine(d.rating) + (d.showRating ? '' : ' · piilotettu kuvista'))] : null,
+        h('dt', {}, 'Taustakuva'),
+        h('dd', {}, d.background ? (d.background.startsWith('asset:') ? 'ladattu kuva' : 'valittu kuva') : 'ei (brändin taustaväri)'),
+        c.schedule ? [h('dt', {}, 'Kampanja-aika'), h('dd', {}, scheduleText(c.schedule))] : null
+      )
+    ),
+    (d.selected || []).map((s, i) =>
+      h(
+        'div',
+        { class: 'card stack review-pick' },
+        h('h3', { style: 'margin:0' }, `Mainos ${i + 1}: ${s.name}`),
+        h('p', { class: 'meta' }, [reviewStars(s.score), s.verified ? 'varmennettu ostaja' : '', s.date].filter(Boolean).join(' · ')),
+        h('blockquote', { class: 'review-quote' }, `”${s.quote}”`),
+        s.quoteShort && s.quoteShort !== s.quote ? h('p', { class: 'meta' }, `Bannereissa: ”${s.quoteShort}”`) : null,
+        h('details', {}, h('summary', {}, 'Alkuperäinen arvostelu'), h('p', {}, s.body))
+      )
+    ),
+    h('p', { class: 'note' }, 'Lainaukset ovat sanatarkkoja otteita arvosteluista. Varmista ennen julkaisua, että arvostelusovelluksen ehdot sallivat arvostelujen käytön mainonnassa.'),
+  ];
+}
+
+/** Vaihe 1/1: valitse 1–3 arvostelua, tarkista lainaukset, kokonaisarvio ja kuvat. */
+function reviewReviews(c) {
+  const d = c.reviewAd || {};
+  const err = h('p', { class: 'error', role: 'alert' });
+  const ok = h('button', { type: 'button', class: 'primary' }, 'Hyväksy ja tee mainokset');
+  const no = h('button', { type: 'button' }, 'Hylkää');
+  const buttons = [ok, no];
+  const count = h('p', { class: 'meta' });
+  const rows = (d.candidates || []).map((cand, i) => {
+    const pick = h('input', { type: 'checkbox', id: `rv-${i}`, checked: i === 0 });
+    const quote = h('textarea', { id: `rv-q-${i}`, rows: '3', maxlength: String(QUOTE_MAX + 20) }, cand.quote);
+    const short = h('textarea', { id: `rv-s-${i}`, rows: '2', maxlength: String(QUOTE_MAX + 20) }, cand.quoteShort);
+    const len = (el, max) => {
+      const out = h('span', { class: 'hint' });
+      const upd = () => {
+        const n = el.value.trim().length;
+        out.textContent = ` ${n}/${max} merkkiä`;
+        out.className = n > max ? 'error' : 'hint';
+      };
+      el.addEventListener('input', upd);
+      upd();
+      return out;
+    };
+    const card = h(
+      'div',
+      { class: 'card stack review-pick' },
+      h('label', { class: 'check', for: pick.id }, pick, h('b', {}, ` ${cand.name}`), h('span', { class: 'meta' }, ` ${reviewStars(cand.score)}${cand.verified ? ' · varmennettu ostaja' : ''}${cand.date ? ` · ${cand.date}` : ''}`)),
+      h('div', { class: 'review-original' }, cand.title ? h('b', {}, cand.title + ' ') : null, cand.body),
+      cand.notes && cand.notes.length ? h('ul', { class: 'note' }, cand.notes.map((n) => h('li', {}, n))) : null,
+      h('div', {}, h('label', { for: quote.id }, 'Lainaus Meta-kuviin', len(quote, QUOTE_MAX)), quote),
+      h('div', {}, h('label', { for: short.id }, 'Lainaus bannereihin', len(short, 90)), short)
+    );
+    const sync = () => card.classList.toggle('picked', pick.checked);
+    pick.addEventListener('change', () => {
+      sync();
+      updateCount();
+    });
+    sync();
+    return { cand, pick, quote, short, card };
+  });
+  const updateCount = () => {
+    const n = rows.filter((r) => r.pick.checked).length;
+    count.textContent = `Valittu ${n}/3. Jokaisesta valitusta arvostelusta tulee oma mainosversio.`;
+    count.className = n > 3 || n < 1 ? 'error' : 'meta';
+  };
+  updateCount();
+
+  const showRating = h('input', { type: 'checkbox', id: 'rv-total', checked: d.rating ? d.showRating !== false : false, disabled: !d.rating });
+
+  // Tuotekuva (tuotearvostelu): tuotteen kuvat ja sivun kuvat.
+  const p = c.product || {};
+  const pageImgs = ((c.profile && c.profile.images) || []).map((i) => i.src);
+  const productImgs = d.type === 'tuote' ? [...new Set([...(p.images || []), ...pageImgs])] : [];
+  let image = d.image || productImgs[0] || '';
+  const imgGrid = h(
+    'div',
+    { class: 'profile-images' },
+    productImgs.map((src, i) => {
+      const r = h('input', { type: 'radio', name: 'rv-image', id: `rv-img-${i}`, value: src, checked: src === image });
+      r.addEventListener('change', () => (image = src));
+      return h('label', { class: 'card pick', for: r.id }, h('img', { src, alt: '', loading: 'lazy' }), h('span', { class: 'meta' }, r, i < (p.images || []).length ? ' Tuotekuva' : ' Sivun kuva'));
+    })
+  );
+
+  // Taustakuva: ei taustaa, ladattu kuva tai kuvapankin ja sivun kuvat.
+  let background = d.background || '';
+  const uploaded = [...(d.uploadedBackgrounds || [])];
+  const bankImgs = ((c.profile && c.profile.images) || []).filter((i) => i.source === 'kuvapankki' || i.source === 'ladattu').map((i) => i.src);
+  const otherImgs = pageImgs.filter((x) => !bankImgs.includes(x));
+  const bgGrid = h('div', { class: 'profile-images' });
+  const previewOf = (src) => (src.startsWith('asset:') ? `/api/campaigns/${encodeURIComponent(c.id)}/files/${encodeURIComponent(src.split('/').pop())}` : src);
+  const renderBg = () => {
+    const opts = [['', 'Ei taustakuvaa (brändin taustaväri)'], ...uploaded.map((x) => [x, 'Ladattu kuva']), ...bankImgs.map((x) => [x, 'Kuvapankki']), ...otherImgs.map((x) => [x, 'Sivun kuva'])];
+    bgGrid.replaceChildren(
+      ...opts.map(([src, label], i) => {
+        const r = h('input', { type: 'radio', name: 'rv-bg', id: `rv-bg-${i}`, value: src, checked: src === background });
+        r.addEventListener('change', () => (background = src));
+        return h('label', { class: 'card pick', for: r.id }, src ? h('img', { src: previewOf(src), alt: '', loading: 'lazy' }) : h('div', { class: 'bg-none' }, 'Ei taustaa'), h('span', { class: 'meta' }, r, ' ', label));
+      })
+    );
+  };
+  renderBg();
+  const bgFile = h('input', { type: 'file', id: 'rv-bgfile', accept: 'image/jpeg,image/png,image/webp' });
+  const bgInfo = h('p', { class: 'hint' }, 'JPG, PNG tai WebP, enintään 20 Mt. Tallennetaan kampanjaan ja, jos Google Drive on yhdistetty, kampanjan kansioon Driveen.');
+  bgFile.addEventListener('change', async () => {
+    const f = bgFile.files && bgFile.files[0];
+    if (!f) return;
+    if (f.size > 20 * 1024 * 1024) {
+      bgInfo.textContent = 'Kuva on liian suuri (enintään 20 Mt).';
+      return;
+    }
+    bgInfo.textContent = 'Ladataan…';
+    try {
+      const r = await fetch(`/api/campaigns/${encodeURIComponent(c.id)}/background?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'content-type': f.type || 'image/jpeg' }, body: f });
+      if (r.status === 401) toLogin();
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Lataus epäonnistui.');
+      uploaded.push(j.src);
+      background = j.src;
+      renderBg();
+      bgInfo.textContent = j.drive ? `Ladattu ja valittu. Tallennettu myös Driveen: ${j.drive}.` : 'Ladattu ja valittu taustakuvaksi.';
+      bgFile.value = '';
+    } catch (ex) {
+      bgInfo.textContent = ex.message;
+    }
+  });
+
+  ok.onclick = () => {
+    const selected = rows.filter((r) => r.pick.checked).map((r) => ({ id: r.cand.id, quote: r.quote.value, quoteShort: r.short.value }));
+    sendReview(c, { step: 'arvostelu', action: 'hyvaksy', reviews: { selected, showRating: showRating.checked, image, background } }, buttons, err);
+  };
+  no.onclick = () => {
+    if (no.dataset.sure) return sendReview(c, { step: 'arvostelu', action: 'hylkaa' }, buttons, err);
+    no.dataset.sure = '1';
+    no.textContent = 'Vahvista: pysäytä arvostelumainos';
+  };
+  const st = d.stats || {};
+  const rejected = Object.entries(st.rejected || {}).map(([k, v]) => `${k} ${v}`).join(', ');
+  return h(
+    'section',
+    { class: 'review' },
+    h(
+      'div',
+      { class: 'card stack review-bar' },
+      h('h2', { style: 'margin-top:0' }, 'Valitse arvostelut'),
+      h('p', {}, `Valitse 1–3 arvostelua. Lainauksen saa lyhentää vain jättämällä pois kokonaisia lauseita tai virkkeen alun tai lopun, ja poistettu kohta merkitään "…". Sanoja ei saa muuttaa. Kokoaja tarkistaa, että lainaus löytyy arvostelusta sellaisenaan.`),
+      h('p', { class: 'meta' }, `Luettu ${st.total || 0} arvostelua, joista ${st.accepted || 0} täytti ehdot (4–5 tähteä, vähintään 30 merkkiä, enintään 24 kk vanha, sivun kieli, ei yhteystietoja).${rejected ? ` Hylätyt: ${rejected}.` : ''} Alla parhaat ${rows.length}.`),
+      count,
+      err,
+      h('div', { class: 'actions' }, ok, no)
+    ),
+    h('div', { class: 'card stack' }, h('label', { class: 'check', for: 'rv-total' }, showRating, d.rating ? ` Näytä kokonaisarvio kuvissa: ${ratingLine(d.rating)}` : ' Kokonaisarviota ei löytynyt sivulta'), h('p', { class: 'hint' }, 'Kokonaisarvio kertoo, että valitut arvostelut ovat osa laajempaa joukkoa, joten valinta ei anna harhaanjohtavaa kuvaa.')),
+    rows.map((r) => r.card),
+    d.type === 'tuote' ? [h('h2', {}, 'Tuotekuva'), productImgs.length ? imgGrid : h('p', { class: 'note' }, 'Kuvia ei löytynyt.')] : null,
+    h('h2', {}, 'Taustakuva'),
+    h('div', { class: 'card stack' }, h('div', {}, h('label', { for: 'rv-bgfile' }, 'Lataa taustakuva omalta koneelta'), bgFile, bgInfo), h('p', { class: 'hint' }, 'Taustakuvan päällä lainaus on vaalealla paneelilla, jotta teksti erottuu.')),
     bgGrid
   );
 }
@@ -1196,6 +1412,8 @@ function viewChecks(c) {
   if (k.imageBank && k.imageBank.length) out.push(h('h2', {}, 'Kuvapankki'), checkTable(k.imageBank));
   if (k.uploads && k.uploads.length) out.push(h('h2', {}, 'Ladatut kuvat'), checkTable(k.uploads));
   if (k.logo && k.logo.length) out.push(h('h2', {}, 'Logo'), checkTable(k.logo));
+  if (k.product && k.product.length) out.push(h('h2', {}, 'Tuotetiedot'), checkTable(k.product));
+  if (k.reviews && k.reviews.length) out.push(h('h2', {}, 'Arvostelut'), checkTable(k.reviews));
   if (k.brandSettings && k.brandSettings.length) out.push(h('h2', {}, 'Brändin määritykset'), checkTable(k.brandSettings));
   const rules = [...(k.metaRules || []), ...(k.googleRules || []), ...(k.emailRules || [])];
   if (rules.length) out.push(h('h2', {}, 'Brändin säännöt'), checkTable(rules));
