@@ -49,3 +49,22 @@ ydinviestistä toimintakehotteeseen (CTA) muutamassa sekunnissa.
 Pienin fonttikoko bannereissa on 12 px (otsikko pienenee vain siihen asti). Tarkistukset varoittavat,
 jos kuvan otsikossa on yli 7 sanaa tai bannerin CTA on yli 2 sanaa tai 15 merkkiä.
 Brändille ladattu logo (Drive) sijoitetaan samoihin paikkoihin kuin sivustolta löytynyt logo.
+
+## Tuotemainos
+
+Tuotemainos (Uusi kampanja → Tuotemainos) tehdään yhden tuotesivun tiedoista. Pohjat ovat
+`lib/productCreative.js`:ssä ja noudattavat samaa hierarkiaa: logo kulmassa, tuotekuva yhtenä vahvana
+kuvana, tuotteen nimi suurimpana tekstinä ja hinta katseen päätepisteenä.
+
+- Hinnat verkkokaupan tuotekortin (happyangler.fi) mallin mukaan: tarjoushinta värillisessä laatassa,
+  normaalihinta yliviivattuna sen vieressä ja alennusprosentti merkkinä tuotekuvan kulmassa
+  (728×90:ssä hintarivillä). Prosentti pyöristetään alaspäin.
+- Värit: brändin lisäväri **Tarjous tai hinta** on hintalaatan väri ja **Laatta tai merkki**
+  alennusmerkin väri. Ilman niitä käytetään punaista (#D7141A) ja keltaista (#FFE01B).
+- Arvostelutähdet (keskiarvo ja määrä) näkyvät nimen alla, jos tuotesivulla on arvosteluja.
+  Pienimmissä bannereissa (728×90, 320×50) ei tähtiä.
+- Oma teksti korvaa agentin tukilauseen. Tukilause ei näy pienissä bannereissa.
+- Ilman taustakuvaa tuotekuva sulautetaan vaaleaan pohjaan, jolloin valkoinen tausta katoaa.
+  Taustakuvan päällä tuote on valkoisella kortilla ja tekstit vaalealla paneelilla, koska
+  tuotekuvan taustaa ei poisteta.
+- Meta-kuviin ei tule painiketta; bannereissa on CTA.

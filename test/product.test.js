@@ -1,0 +1,179 @@
+'use strict';
+
+// Tuotemainos: tuotetietojen jäsennys, muokkaukset ja koko ketju paikallista tuotesivua vasten.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const os = require('node:os');
+const path = require('node:path');
+const fs = require('node:fs/promises');
+const P = require('../lib/product');
+const { creativeHtml } = require('../lib/creative');
+const BS = require('../lib/brandSettings');
+
+test('hinnat: jäsennys, muotoilu ja alennusprosentti', () => {
+  assert.equal(P.parsePrice('79,60 €'), 79.6);
+  assert.equal(P.parsePrice('1 299,90 €'), 1299.9);
+  assert.equal(P.parsePrice('€19.99'), 19.99);
+  assert.equal(P.parsePrice('1.299,00'), 1299);
+  assert.equal(P.parsePrice('2,000.50'), 2000.5);
+  assert.equal(P.parsePrice('ei hintaa'), null);
+  assert.equal(P.parsePrice(0), null);
+  assert.equal(P.formatPrice(79.6), '79,60 €');
+  assert.equal(P.formatPrice(199), '199 €');
+  assert.equal(P.discountPct(79.6, 199), 60);
+  assert.equal(P.discountPct(79.9, 199), 59, 'pyöristetään alaspäin');
+  assert.equal(P.discountPct(100, 100), null);
+  assert.equal(P.discountPct(100, null), null);
+});
+
+test('Shopify: hinta ja vertailuhinta senteissä, valittu muunnelma osoitteesta', () => {
+  const raw = {
+    shopify: {
+      title: 'Kela',
+      vendor: 'Westin',
+      price: 7960,
+      compareAt: 19900,
+      featured: 'https://k.fi/a.jpg',
+      images: ['https://k.fi/a.jpg', 'https://k.fi/b.jpg'],
+      variants: [
+        { id: '1', title: 'Left', price: 7960, compareAt: 19900, available: true, image: null },
+        { id: '2', title: 'Right', price: 8960, compareAt: null, available: false, image: 'https://k.fi/c.jpg' },
+      ],
+    },
+    meta: { title: 'Kela | Kauppa' },
+  };
+  const a = P.parseProduct(raw, { url: 'https://k.fi/products/kela' });
+  assert.deepEqual([a.name, a.price, a.oldPrice, a.discountPct, a.source, a.image, a.brand], ['Kela', 79.6, 199, 60, 'shopify', 'https://k.fi/a.jpg', 'Westin']);
+  const b = P.parseProduct(raw, { url: 'https://k.fi/products/kela?variant=2' });
+  assert.deepEqual([b.price, b.oldPrice, b.image, b.availability], [89.6, null, 'https://k.fi/c.jpg', 'OutOfStock']);
+});
+
+test('JSON-LD: tuoteryhmä, yliviivattu hinta, arvostelut ja sivun varahinnat', () => {
+  const ld = {
+    '@type': 'Product',
+    name: 'Vapa',
+    image: [{ url: 'https://k.fi/v.jpg' }],
+    offers: { '@type': 'Offer', price: '49.90', priceCurrency: 'EUR', priceSpecification: [{ '@type': 'UnitPriceSpecification', priceType: 'https://schema.org/StrikethroughPrice', price: 69.9 }] },
+    aggregateRating: { ratingValue: 9, bestRating: 10, reviewCount: 12 },
+    review: [{ reviewRating: { ratingValue: 4 }, author: { name: 'Liisa' }, reviewBody: 'Hyvä vapa.' }],
+  };
+  const p = P.parseProduct({ ld: [ld] }, { url: 'https://k.fi/vapa' });
+  assert.deepEqual([p.price, p.oldPrice, p.discountPct, p.source], [49.9, 69.9, 28, 'jsonld']);
+  assert.deepEqual(p.rating, { value: 4.5, count: 12 });
+  assert.equal(p.showRating, true);
+  assert.equal(p.reviews[0].author, 'Liisa');
+
+  // Ilman rakenteisia tietoja: sivun hinta, yliviivattu hinta ja Judge.me-tähdet.
+  const d = P.parseProduct({ meta: { title: 'Siima' }, dom: { prices: [{ text: '9,90 €' }], strike: ['14,90 €'], rating: { value: 0, count: 0 } } }, { url: 'https://k.fi/siima' });
+  assert.deepEqual([d.name, d.price, d.oldPrice, d.source, d.rating], ['Siima', 9.9, 14.9, 'sivu', null]);
+  assert.ok(d.notes.some((n) => /yliviivatusta/.test(n)));
+
+  const none = P.parseProduct({}, { url: 'https://k.fi/x' });
+  assert.equal(none.price, null);
+  assert.ok(none.notes.some((n) => /Hintaa ei löytynyt/.test(n)));
+});
+
+test('tarkistusvaiheen muokkaukset tarkistetaan', () => {
+  const base = { name: 'Kela', price: 79.6, oldPrice: 199, images: ['https://k.fi/a.jpg'], image: 'https://k.fi/a.jpg', rating: { value: 4.4, count: 5 }, uploadedBackgrounds: ['asset:x/tausta-1.jpg'] };
+  const e = P.applyEdits(base, { name: ' Uusi  kela ', price: '69,90', oldPrice: '', customText: 'Joulutarjous', image: 'https://evil.example/x.jpg', background: 'asset:x/tausta-1.jpg', showRating: false }, { images: [] });
+  assert.deepEqual([e.name, e.price, e.oldPrice, e.discountPct, e.customText, e.image, e.background, e.showRating], ['Uusi kela', 69.9, null, null, 'Joulutarjous', 'https://k.fi/a.jpg', 'asset:x/tausta-1.jpg', false]);
+  assert.equal(P.applyEdits(base, { background: 'https://evil.example/bg.jpg' }).background, null, 'vain tarjotut kuvat kelpaavat');
+  assert.throws(() => P.applyEdits(base, { price: '' }), /hinta/);
+  assert.throws(() => P.applyEdits(base, { price: '200', oldPrice: '199' }), /Normaalihinnan/);
+  assert.throws(() => P.applyEdits(base, { name: ' ' }), /nimi/);
+});
+
+test('tuotepohja: hinnat, alennusmerkki, tähdet, taustakuva ja Tarjous-väri', () => {
+  const brand = BS.applyToBrand(
+    { primary: '#2E7D5B', primaryDeep: '#2E7D5B', onPrimary: '#FFFFFF', dark: '#111111', light: '#F5F5F5', text: '#222222', fontHeading: 'Arial', fontBody: 'Arial' },
+    { colors: {}, extraColors: [{ hex: '#0055AA', role: 'offer' }] }
+  );
+  assert.equal(brand.offer, '#0055AA');
+  const ctx = { brand, brandName: 'Kauppa', logo: null, domain: 'k.fi' };
+  const ad = { headline: 'x', sub: 'Oma teksti', kicker: 'Tarjous', callToAction: 'Osta nyt', story: { headline: '', sub: '' }, imageUrl: 'https://k.fi/a.jpg', bgUrl: 'https://k.fi/bg.jpg', product: { name: 'Kela <b>', priceText: '79,60 €', oldPriceText: '199 €', discountPct: 59, rating: { value: 4.4, count: 5 } } };
+  for (const f of ['facebook', 'instagram', 'instagram_square', 'story', 'banner_300x250', 'banner_728x90', 'banner_970x250', 'banner_300x600', 'banner_160x600', 'banner_320x50']) {
+    const full = creativeHtml(ad, f, ctx);
+    const html = full.split('<body>')[1];
+    assert.match(html, /79,60/, f);
+    assert.match(html, /<s class="pr-old"[^>]*>199/, f);
+    assert.match(html, /Kela &lt;b&gt;/, `${f}: nimi suojattu`);
+    assert.match(full, /--offer:#0055AA/, f);
+    if (f !== 'banner_320x50') assert.match(html, /−59&nbsp;%/, f);
+    if (!['banner_728x90', 'banner_320x50'].includes(f)) assert.match(html, /pr-stars/, `${f}: tähdet`);
+    assert.match(html, /class="pr-bg"/, f);
+  }
+  // Ilman alennusta ja taustaa: ei yliviivattua hintaa eikä merkkiä, hinta ilman laattaa.
+  const plain = creativeHtml({ ...ad, bgUrl: null, product: { ...ad.product, oldPriceText: '', discountPct: null, rating: null } }, 'instagram', ctx).split('<body>')[1];
+  assert.doesNotMatch(plain, /pr-old|pr-badge|pr-bg"|pr-stars"/);
+  assert.match(plain, /pr-now plain/);
+});
+
+test('tuotemainos syntyy tuotesivulta: haku, tarkistus, yksi mainos ja tuotekuvat', { timeout: 180_000 }, async (t) => {
+  const { FileStore } = require('../lib/store');
+  const { createPipeline } = require('../lib/pipeline');
+  const { collectProfile } = require('../lib/profile');
+  const { renderCreative, renderEmail } = require('../lib/render');
+  const { closeBrowser } = require('../lib/browser');
+  const { serveSite, fakeClaude } = require('./helpers');
+  const { server, url } = await serveSite();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kokoaja-'));
+  t.after(async () => {
+    server.close();
+    await closeBrowser();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const origin = url.slice(0, -1);
+  const store = new FileStore(dir);
+  await store.init();
+  const claude = fakeClaude(origin);
+  const pipeline = createPipeline({ store, claude, collectProfile, renderCreative, renderEmail, allowPrivate: true });
+  const productUrl = origin + '/tuote.html';
+  const started = pipeline.start({ kind: 'tuote', url: productUrl, channels: ['facebook', 'instagram', 'google_display', 'uutiskirje'], sizes: ['instagram', 'story', 'banner_300x250'], goal: 'liikenne' });
+  let c = await (await started).done;
+
+  assert.equal(c.status, 'review', c.error);
+  assert.equal(c.review, 'tuote');
+  assert.equal(claude.calls.length, 0, 'ei tekoälyä ennen tarkistusta');
+  assert.deepEqual(c.channels, ['facebook', 'instagram', 'google_display'], 'ei uutiskirjettä');
+  assert.equal(c.goal, 'myynti');
+  assert.equal(c.landingUrl, productUrl);
+  const p = c.product;
+  assert.deepEqual([p.name, p.price, p.oldPrice, p.discountPct, p.source, p.brand], ['Westin W4 50 hyrräkela', 79.6, 199, 60, 'jsonld', 'Westin']);
+  assert.deepEqual(p.rating, { value: 4.4, count: 190 });
+  assert.match(p.image, /kuva1\.svg$/);
+  assert.equal(p.reviews[0].title, 'Loistava kela');
+  assert.equal(c.title, 'Westin W4 50 hyrräkela');
+
+  // Virheellinen hinta hylätään heti, sitten hyväksytään korjattuna.
+  const bad = await pipeline.review(c.id, { step: 'tuote', action: 'hyvaksy', product: { price: 'x' } });
+  assert.equal(bad.status, 400);
+  const r = await pipeline.review(c.id, { step: 'tuote', action: 'hyvaksy', product: { name: 'Westin W4 50', price: '79,60', oldPrice: '199', customText: 'Kevyt ja kestävä', image: p.image, background: origin + '/kuva2.svg' } });
+  assert.ok(r.ok, r.error);
+  assert.equal(r.needsClaude, true);
+  c = await r.done;
+
+  assert.equal(c.status, 'done', c.error);
+  assert.equal(c.steps.strategia.status, 'skipped');
+  assert.equal(c.steps.stefu.status, 'skipped');
+  assert.equal(c.steps.dalton.status, 'skipped');
+  assert.equal(claude.calls.length, 2, 'Zuckerberg ja Larry');
+  assert.match(claude.prompts[0], /<tuote>[\s\S]*79,60[\s\S]*199[\s\S]*-60 %/);
+  assert.match(claude.prompts[0], /4,4\/5 \(190 arvostelua\)/);
+  assert.equal(c.meta.ads.length, 1);
+  assert.equal(c.meta.adSets.length, 1);
+  const ad = c.meta.ads[0];
+  assert.equal(ad.product.name, 'Westin W4 50');
+  assert.equal(ad.sub, 'Kevyt ja kestävä', 'oma teksti korvaa tukilauseen');
+  assert.match(ad.imageUrl, /kuva1\.svg$/);
+  assert.match(ad.bgUrl, /kuva2\.svg$/);
+  assert.ok(ad.landingUrl.startsWith(productUrl));
+  assert.equal(c.google.display.ads.length, 1);
+  assert.equal(c.google.display.ads[0].product.priceText, '79,60 €');
+  for (const name of [ad.assets.instagram, ad.assets.story, c.google.display.ads[0].assets.banner_300x250]) {
+    const a = await store.getAsset(c.id, name);
+    assert.ok(a && a.data.length > 3000, name);
+  }
+  assert.ok(c.checks.product.some((x) => x.status === 'warn' && /30 päivän/.test(x.check)));
+  assert.ok(c.checks.product.some((x) => /Arvostelutähdet/.test(x.check)));
+});

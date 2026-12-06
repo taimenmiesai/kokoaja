@@ -83,11 +83,13 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
   app.post('/api/campaigns', async (req, res) => {
     const body = req.body || {};
     const target = String(body.url || '').trim();
+    const kind = body.kind === 'tuote' ? 'tuote' : null;
     let url = null;
     let brand = null;
     let landingUrl = null;
     try {
-      if (!target) throw new UrlError('Anna sivuston osoite tai brändin nimi.');
+      if (!target) throw new UrlError(kind ? 'Anna tuotesivun osoite.' : 'Anna sivuston osoite tai brändin nimi.');
+      if (kind && !looksLikeUrl(target)) throw new UrlError('Anna tuotesivun osoite (esim. https://kauppa.fi/products/tuote).');
       if (looksLikeUrl(target)) url = await checkedUrl(target, allowPrivate);
       else {
         brand = target.replace(/\s+/g, ' ').slice(0, 80);
@@ -129,7 +131,9 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
     }
     if (queued >= MAX_QUEUE) return res.status(503).json({ error: 'Jonossa on jo useampi kampanja. Odota, että ne valmistuvat.' });
     queued++;
-    const { campaign, done } = await pipeline.start({ url: url ? url.href : '', brand, landingUrl, uploadFolder, theme, goal, ...options });
+    // Tuotemainoksen brändi (valinnainen): brändin määritykset ja logo haetaan tällä nimellä.
+    const brandKey = kind ? String(body.brand || '').replace(/\s+/g, ' ').trim().slice(0, 80) || null : null;
+    const { campaign, done } = await pipeline.start({ kind, url: url ? url.href : '', brand, brandKey, landingUrl: kind ? null : landingUrl, uploadFolder, theme: kind ? '' : theme, goal, ...options });
     done.finally(() => queued--);
     // Jonotilassa uusi kampanja käynnistää Claude-ajon, ellei ajo ole jo käynnissä.
     if (routine && pipeline.mode === 'queue') routine.fire(`Uusi kampanja ${campaign.id}: ${url ? url.href : brand}`);
@@ -164,12 +168,45 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
   // Käyttäjän valinta pysähdyksessä: kampanjarunko (uusi/jatka) ja sivuprofiili (hyvaksy/hylkaa).
   app.post('/api/campaigns/:id/review', async (req, res) => {
     const b = req.body || {};
-    const r = await pipeline.review(req.params.id, { step: String(b.step || ''), action: String(b.action || ''), note: String(b.note || ''), exclude: Array.isArray(b.exclude) ? b.exclude.slice(0, 50).map(String) : [] });
+    const product = b.product && typeof b.product === 'object' ? b.product : null;
+    const r = await pipeline.review(req.params.id, { step: String(b.step || ''), action: String(b.action || ''), note: String(b.note || ''), exclude: Array.isArray(b.exclude) ? b.exclude.slice(0, 50).map(String) : [], ...(product ? { product } : {}) });
     if (!r.ok) return res.status(r.status).json({ error: r.error });
     r.done.catch((err) => console.error('Kampanjan jatkaminen epäonnistui:', err));
     // Jonotilassa seuraavat tekstit kirjoittaa Claude-ajo, ellei se ole jo käynnissä.
     if (r.needsClaude && routine && pipeline.mode === 'queue') routine.fire(`Kampanja ${req.params.id}: ${b.action === 'uusi' ? 'uusi runko' : 'sivuprofiili hyväksytty'}`);
     res.json({ ok: true });
+  });
+
+  // Tuotemainoksen taustakuva omalta koneelta tarkistusvaiheessa. Tallennetaan kampanjaan ja,
+  // jos Google Drive on yhdistetty, myös kampanjan kansioon Driveen.
+  const BG_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+  app.post('/api/campaigns/:id/background', express.raw({ type: 'image/*', limit: MAX_UPLOAD }), async (req, res) => {
+    const c = await store.get(req.params.id);
+    if (!c) return res.status(404).json({ error: 'Kampanjaa ei löytynyt.' });
+    if (c.kind !== 'tuote' || c.status !== 'review' || c.review !== 'tuote') return res.status(409).json({ error: 'Taustakuvan voi ladata vain tuotetietojen tarkistuksessa.' });
+    const type = String(req.headers['content-type'] || '').split(';')[0].trim();
+    if (!BG_TYPES[type] || !Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Taustakuvan pitää olla JPG, PNG tai WebP.' });
+    const list = (c.product && c.product.uploadedBackgrounds) || [];
+    if (list.length >= 5) return res.status(400).json({ error: 'Taustakuvia voi ladata enintään viisi.' });
+    const name = `tausta-${list.length + 1}.${BG_TYPES[type]}`;
+    await store.putAsset(c.id, name, type, req.body);
+    const src = `asset:${c.id}/${name}`;
+    let drivePath = null;
+    if (drive) {
+      try {
+        if ((await drive.status()).connected) {
+          const folder = c.uploadFolder || (await drive.campaignFolder({ brand: c.brandKey || brandFromUrl(c.url), theme: 'tuotemainos' }));
+          await drive.upload(folder.id, String(req.query.name || name).slice(0, 120), type, req.body);
+          drivePath = folder.path || (folder.name ? `Kokoaja/${folder.name}` : null);
+        }
+      } catch (err) {
+        if (!(err instanceof DriveError)) console.error('Taustakuvan tallennus Driveen epäonnistui:', err.message);
+      }
+    }
+    const fresh = await store.get(c.id);
+    fresh.product = { ...fresh.product, uploadedBackgrounds: [...((fresh.product && fresh.product.uploadedBackgrounds) || []), src] };
+    await store.save(fresh);
+    res.json({ src, preview: `/api/campaigns/${encodeURIComponent(c.id)}/files/${name}`, drive: drivePath });
   });
 
   app.get('/api/campaigns', async (req, res) => {

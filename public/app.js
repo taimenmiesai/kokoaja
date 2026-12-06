@@ -111,10 +111,25 @@ async function showHome() {
   const url = h('input', { id: 'url', name: 'url', autocomplete: 'off', placeholder: 'esim. yritys.fi tai Uittokalusto', required: true });
   // Brändilista: Driven brändikansiot ja brändit, joille kokoaja on jo tehnyt kampanjan.
   const brandPick = h('select', { id: 'brandPick', 'aria-label': 'Valitse olemassa oleva brändi', class: 'brand-pick', hidden: true }, h('option', { value: '' }, 'Valitse olemassa oleva brändi…'));
+  // Tuotemainos: tuotesivun osoite ja valinnainen brändi (brändin määritykset ja logo).
+  let kind = '';
+  try {
+    kind = localStorage.getItem('kokoaja.kind') === 'tuote' ? 'tuote' : '';
+  } catch {
+    // localStorage ei käytössä
+  }
+  const productBrand = h('input', { id: 'productBrand', name: 'productBrand', autocomplete: 'off', maxlength: '80', placeholder: 'esim. Happy Angler' });
+  // Logon ja brändin määritysten nimi: tuotemainoksessa brändikenttä, muuten osoitekenttä.
+  const brandTarget = () => (kind === 'tuote' && productBrand.value.trim()) || url.value.trim();
   brandPick.addEventListener('change', () => {
     if (!brandPick.value) return;
-    url.value = brandPick.value;
-    url.dispatchEvent(new Event('input'));
+    if (kind === 'tuote') {
+      productBrand.value = brandPick.value;
+      productBrand.dispatchEvent(new Event('input'));
+    } else {
+      url.value = brandPick.value;
+      url.dispatchEvent(new Event('input'));
+    }
     brandPick.value = '';
   });
   const loadBrands = () =>
@@ -218,14 +233,14 @@ async function showHome() {
     clearTimeout(logoTimer);
     if (!drive.connected) return;
     logoTimer = setTimeout(async () => {
-      const target = url.value.trim();
+      const target = brandTarget();
       if (target.length < 2) {
         savedLogo = null;
         return syncLogo();
       }
       try {
         const r = await api('/api/drive/logo?target=' + encodeURIComponent(target));
-        if (url.value.trim() === target) savedLogo = r;
+        if (brandTarget() === target) savedLogo = r;
       } catch {
         savedLogo = null;
       }
@@ -280,6 +295,49 @@ async function showHome() {
     }));
   const sizeSet = h('fieldset', {}, h('legend', {}, 'Kuvakoot'), sizeGroups.map((g) => g.el));
 
+  // Kampanjan tyyppi: tavallinen kampanja tai tuotemainos.
+  const kindRadios = [['', 'Kampanja'], ['tuote', 'Tuotemainos']].map(([value, label]) => {
+    const input = h('input', { type: 'radio', name: 'kind', id: `kind-${value || 'kampanja'}`, value, checked: kind === value });
+    return { input, label: h('label', { class: 'check', for: input.id }, input, label) };
+  });
+  const kindSet = h('fieldset', { class: 'checks' }, h('legend', {}, 'Mitä tehdään?'), kindRadios.map((k) => k.label));
+  const urlLabel = h('label', { for: 'url' });
+  const kindHint = h('p', { class: 'hint' });
+  const productBrandWrap = h('div', {}, h('label', { for: 'productBrand' }, 'Brändi ', h('span', { class: 'hint' }, '(valinnainen)')), productBrand, h('p', { class: 'hint' }, 'Brändin määritykset (värit, lauseet, kielletyt sanat) ja tallennettu logo haetaan tällä nimellä. Tyhjänä käytetään osoitteen verkkotunnusta.'));
+  // Tuotemainoksen oletuskoot: Meta neliö, pysty ja story sekä Display 300×250, 728×90 ja 300×600.
+  const PRODUCT_SIZES = ['facebook_square', 'facebook_portrait', 'facebook_story', 'instagram_square', 'instagram', 'story', 'banner_300x250', 'banner_728x90', 'banner_300x600'];
+  const hideInProduct = [];
+  const applyKind = (first = false) => {
+    const product = kind === 'tuote';
+    urlLabel.textContent = product ? 'Tuotesivun osoite' : 'Sivuston osoite tai brändin nimi';
+    url.placeholder = product ? 'esim. https://kauppa.fi/products/tuote' : 'esim. yritys.fi tai Uittokalusto';
+    kindHint.textContent = product
+      ? 'Tuotesivulta haetaan tuotteen nimi, hinnat (myös alennus), arvostelutähdet ja kuvat. Tarkistat ja korjaat ne ennen kuvien tekoa, ja voit lisätä taustakuvan ja oman tekstin. Mitään ei julkaista.'
+      : 'Syötä sivuston osoite tai brändin nimi. Brändin nimellä kampanja tehdään Driveen tallennetuista brändin tiedoista (Brändin rakennuspalikat, raportit, logo ja kuvat). Agentit tekevät kampanjarakenteen, Meta- ja Google-mainokset, ja uutiskirjeen sivuston omalla ilmeellä. Mitään ei julkaista.';
+    productBrandWrap.hidden = !product;
+    for (const el of hideInProduct) el.hidden = product;
+    const news = chBoxes.find((b) => b.value === 'uutiskirje');
+    if (news) {
+      if (product) news.checked = false;
+      else if (!first) news.checked = true;
+    }
+    if (!first || product) for (const [i, sz] of config.imageSizes.entries()) sizeBoxes[i].checked = product ? PRODUCT_SIZES.includes(sz.key) : sz.on;
+    btn.textContent = product ? 'Luo tuotemainos' : 'Luo kampanja';
+    sync();
+  };
+  for (const k of kindRadios) {
+    k.input.addEventListener('change', () => {
+      kind = k.input.value;
+      try {
+        localStorage.setItem('kokoaja.kind', kind);
+      } catch {
+        // localStorage ei käytössä
+      }
+      err.hidden = true;
+      applyKind();
+    });
+  }
+
   const sync = () => {
     const news = checked('uutiskirje');
     sendWrap.hidden = !news;
@@ -296,45 +354,57 @@ async function showHome() {
     if (!sendTouched) send.value = start.value;
   });
   for (const el of [...chBoxes, ...tplBoxes, ...sizeBoxes, start, end, send]) el.addEventListener('input', () => (err.hidden = true));
+  const themeWrap = h('div', {}, h('label', { for: 'theme' }, 'Teema ', h('span', { class: 'hint' }, '(valinnainen)')), theme);
+  const goalWrap = h('div', {}, h('label', { for: 'goal' }, 'Tavoite'), goal);
+  const bankHint = h('p', { class: 'hint' });
+  const uploadsWrap = h('div', {}, h('label', { for: 'uploads' }, 'Lataa kuvia ', h('span', { class: 'hint' }, '(valinnainen, enintään 15 kuvaa, 20 Mt/kuva)')), files, filesInfo);
+  const landingWrap = h(
+    'div',
+    {},
+    h('label', { for: 'landingUrl' }, 'Kohdelinkki ', h('span', { class: 'hint' }, '(valinnainen)')),
+    landing,
+    landingList,
+    landingInfo,
+    h('p', { class: 'hint' }, 'Sivu, jolle kaikki mainokset ja uutiskirjeen pääpainike ohjaavat. Tyhjänä agentit valitsevat kohdesivut sivustolta. Brändin nimellä tehdyssä kampanjassa käytetään muuten brändin tiedoissa olevaa sivustoa.')
+  );
+  const newsLabel = chBoxes.findIndex((b) => b.value === 'uutiskirje');
+  const chLabels = config.channels.map((ch, i) => h('label', { class: 'check', for: `ch-${ch.key}` }, chBoxes[i], ch.label));
+  hideInProduct.push(themeWrap, goalWrap, uploadsWrap, landingWrap);
+  if (newsLabel >= 0) hideInProduct.push(chLabels[newsLabel]);
+  const syncBankHint = () => {
+    bankHint.textContent =
+      kind === 'tuote'
+        ? 'Tuotemainoksessa kuvapankin kuvat ovat valittavina taustakuviksi tuotetietojen tarkistuksessa. Kansio pitää jakaa "Kaikki, joilla on linkki" -oikeudella.'
+        : 'Jos annat kansion, mainosten kuvat haetaan siitä eikä sivustolta. Kuvat valitaan teeman mukaan alikansioiden ja tiedostojen nimistä. Kansio pitää jakaa "Kaikki, joilla on linkki" -oikeudella.';
+  };
   const form = h(
     'form',
     { class: 'card stack' },
     h('h1', {}, 'Uusi kampanja'),
     driveNote,
-    h('p', { class: 'meta' }, 'Syötä sivuston osoite tai brändin nimi. Brändin nimellä kampanja tehdään Driveen tallennetuista brändin tiedoista (Brändin rakennuspalikat, raportit, logo ja kuvat). Agentit tekevät kampanjarakenteen, Meta- ja Google-mainokset, ja uutiskirjeen sivuston omalla ilmeellä. Mitään ei julkaista.'),
+    kindSet,
+    kindHint,
     h(
       'div',
       { class: 'row', style: 'align-items:start' },
-      h('div', {}, h('label', { for: 'url' }, 'Sivuston osoite tai brändin nimi'), url, brandPick),
-      h('div', {}, h('label', { for: 'theme' }, 'Teema ', h('span', { class: 'hint' }, '(valinnainen)')), theme),
-      h('div', {}, h('label', { for: 'goal' }, 'Tavoite'), goal)
+      h('div', {}, urlLabel, url, brandPick),
+      productBrandWrap,
+      themeWrap,
+      goalWrap
     ),
     h(
       'div',
       {},
       h('label', { for: 'imageBank' }, 'Kuvapankin osoite ', h('span', { class: 'hint' }, '(valinnainen, Google Drive -kansio)')),
       bank,
-      h('p', { class: 'hint' }, 'Jos annat kansion, mainosten kuvat haetaan siitä eikä sivustolta. Kuvat valitaan teeman mukaan alikansioiden ja tiedostojen nimistä. Kansio pitää jakaa "Kaikki, joilla on linkki" -oikeudella.')
+      bankHint
     ),
     h('div', {}, h('label', { for: 'logo' }, 'Lataa logo vaalealle taustalle ', h('span', { class: 'hint' }, '(valinnainen, tumma tai värillinen logo)')), logoMain.input, h('p', { class: 'hint' }, 'Suositeltu muoto: läpinäkyvä PNG (ei taustaa).'), logoMain.info),
     h('div', {}, h('label', { for: 'logoDark' }, 'Lataa logo tummalle taustalle ', h('span', { class: 'hint' }, '(valinnainen, valkoinen logo)')), logoDark.input, h('p', { class: 'hint' }, 'Suositeltu muoto: läpinäkyvä PNG (ei taustaa). Käytetään tummilla pinnoilla; ilman sitä logon taakse tulee tarvittaessa vaalea laatta.'), logoDark.info),
-    h('div', {}, h('label', { for: 'uploads' }, 'Lataa kuvia ', h('span', { class: 'hint' }, '(valinnainen, enintään 15 kuvaa, 20 Mt/kuva)')), files, filesInfo),
-    h(
-      'div',
-      {},
-      h('label', { for: 'landingUrl' }, 'Kohdelinkki ', h('span', { class: 'hint' }, '(valinnainen)')),
-      landing,
-      landingList,
-      landingInfo,
-      h('p', { class: 'hint' }, 'Sivu, jolle kaikki mainokset ja uutiskirjeen pääpainike ohjaavat. Tyhjänä agentit valitsevat kohdesivut sivustolta. Brändin nimellä tehdyssä kampanjassa käytetään muuten brändin tiedoissa olevaa sivustoa.')
-    ),
+    uploadsWrap,
+    landingWrap,
     driveRow,
-    h(
-      'fieldset',
-      { class: 'checks' },
-      h('legend', {}, 'Kanavat'),
-      config.channels.map((ch, i) => h('label', { class: 'check', for: `ch-${ch.key}` }, chBoxes[i], ch.label))
-    ),
+    h('fieldset', { class: 'checks' }, h('legend', {}, 'Kanavat'), chLabels),
     tplSet,
     sizeSet,
     h(
@@ -356,7 +426,11 @@ async function showHome() {
     err,
     h('div', { class: 'actions' }, btn)
   );
+  for (const k of kindRadios) k.input.addEventListener('change', syncBankHint);
+  syncBankHint();
+  applyKind(true);
   url.addEventListener('input', () => ((err.hidden = true), syncFiles(), lookupLogo(), lookupPages()));
+  productBrand.addEventListener('input', () => ((err.hidden = true), lookupLogo()));
   loadBrands();
   for (const f of [logoMain, logoDark]) f.input.addEventListener('change', () => ((err.hidden = true), syncLogo()));
   theme.addEventListener('input', syncFiles);
@@ -402,13 +476,14 @@ async function showHome() {
     try {
       for (const [f, versio, file] of logos) {
         btn.textContent = 'Tallennetaan logo…';
-        const r = await fetch('/api/drive/logo?target=' + encodeURIComponent(url.value.trim()) + (versio ? '&versio=' + versio : ''), { method: 'POST', headers: { 'content-type': file.type }, body: file });
+        const r = await fetch('/api/drive/logo?target=' + encodeURIComponent(brandTarget()) + (versio ? '&versio=' + versio : ''), { method: 'POST', headers: { 'content-type': file.type }, body: file });
         if (r.status === 401) toLogin();
         if (!r.ok) throw new Error(`Logo: ${((await r.json().catch(() => null)) || {}).error || 'lataus epäonnistui'}`);
         f.input.value = '';
       }
       const payload = { url: url.value, landingUrl: landing.value.trim(), theme: theme.value, goal: goal.value, channels, start: start.value, end: end.value, imageBank: bank.value.trim() };
-      if (chosen.length) {
+      if (kind === 'tuote') Object.assign(payload, { kind: 'tuote', brand: productBrand.value.trim(), landingUrl: '', theme: '', goal: 'myynti' });
+      if (chosen.length && kind !== 'tuote') {
         btn.textContent = 'Luodaan kansio…';
         const folder = await api('/api/drive/folders', { method: 'POST', body: JSON.stringify({ target: url.value, theme: theme.value }) });
         for (const [i, f] of chosen.entries()) {
@@ -437,7 +512,7 @@ async function showHome() {
         err.textContent = ex.message;
       err.hidden = false;
       btn.disabled = false;
-      btn.textContent = 'Luo kampanja';
+      btn.textContent = kind === 'tuote' ? 'Luo tuotemainos' : 'Luo kampanja';
     }
   });
 
@@ -463,13 +538,13 @@ async function showCampaign(id, tab) {
   app.append(
     crumbs(['Etusivu', '#/'], ['Kampanjat', '#/kampanjat'], [brandOf(c), '#/kampanjat?brandi=' + encodeURIComponent(brandOf(c))], [c.title || c.brand || c.url]),
     h('h1', {}, c.title || c.brand || c.url),
-    c.archived ? h('p', { class: 'note' }, 'Kampanja on arkistoitu. ', h('a', { href: '#/kampanjat?arkisto=1' }, 'Arkistoidut kampanjat')) : null,
+    c.archived ? h('p', { class: 'note' }, 'Kampanja on arkistoitu. ', h('a', { href: '#/kampanjat?arkisto=1' }, 'Arkistoidut kampanjat')) : '',
     h('p', { class: 'meta' }, [c.url, c.brand && `brändin tiedot Drivesta (${(c.brandFolder && c.brandFolder.name) || c.brand})`, c.landingUrl && `kohdelinkki ${c.landingUrl}`, c.theme && `teema: ${c.theme}`, c.imageBank && 'kuvat kuvapankista', c.uploadFolder && `ladatut kuvat: ${c.uploadFolder.path}`, config && (config.goals.find((g) => g.key === c.goal) || {}).label, fmtDate(c.createdAt)].filter(Boolean).join(' · ')),
     h('p', { class: 'meta' }, [`Kanavat: ${channelsOf(c).map(channelLabel).join(', ')}`, c.schedule && `Kampanja-aika: ${scheduleText(c.schedule)}`].filter(Boolean).join(' · ')),
     h(
       'div',
       { class: 'steps' },
-      STEP_ORDER.filter((k) => c.steps[k]).map((k) => c.steps[k]).map((s) => h('div', { class: 'step' }, h('b', {}, s.label), h('div', { class: 'meta' }, s.desc), badge(s.status), s.note ? h('div', { class: 'meta' }, s.note) : null))
+      STEP_ORDER.filter((k) => c.steps[k] && !(c.kind === 'tuote' && ['strategia', 'stefu', 'dalton'].includes(k))).map((k) => c.steps[k]).map((s) => h('div', { class: 'step' }, h('b', {}, s.label), h('div', { class: 'meta' }, s.desc), badge(s.status), s.note ? h('div', { class: 'meta' }, s.note) : null))
     )
   );
   if (c.error) app.append(h('p', { class: 'error', style: 'margin-top:16px', role: 'alert' }, h('b', {}, c.status === 'stopped' ? 'Miksi pysäytetty: ' : 'Miksi jäi kesken: '), c.error));
@@ -493,12 +568,16 @@ async function showCampaign(id, tab) {
     app.append(reviewProfile(c));
     return;
   }
+  if (c.status === 'review' && c.review === 'tuote' && c.product) {
+    app.append(reviewProduct(c));
+    return;
+  }
   if (!c.strategy) return;
 
   const ch = channelsOf(c);
   const tabs = [
-    ['yhteenveto', 'Yhteenveto', () => viewSummary(c)],
-    c.profile && ['profiili', c.brand ? 'Brändiprofiili' : 'Sivuprofiili', () => viewProfile(c)],
+    ['yhteenveto', 'Yhteenveto', () => (c.kind === 'tuote' ? viewProductSummary(c) : viewSummary(c))],
+    c.profile && c.kind !== 'tuote' && ['profiili', c.brand ? 'Brändiprofiili' : 'Sivuprofiili', () => viewProfile(c)],
     (ch.includes('facebook') || ch.includes('instagram')) && ['meta', 'Meta', () => viewMeta(c)],
     (ch.includes('google_haku') || ch.includes('google_display')) && ['google', 'Google', () => viewGoogle(c)],
     ch.includes('uutiskirje') && ['uutiskirje', 'Uutiskirje', () => viewEmail(c)],
@@ -575,6 +654,177 @@ function viewSummary(c) {
       h('p', { class: 'meta' }, `Otsikot: ${b.fontHeading} · Leipäteksti: ${b.fontBody}`)
     ),
   ];
+}
+
+// ---------- tuotemainos ----------
+
+const fmtEur = (n, cur = 'EUR') => (n == null || n === '' ? '' : new Intl.NumberFormat('fi-FI', { style: 'currency', currency: cur || 'EUR', minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2 }).format(Number(n)));
+const pctOf = (price, old) => (price > 0 && old > price ? Math.floor(((old - price) / old) * 100 + 1e-9) : null);
+const parseNum = (v) => {
+  const n = Number(String(v || '').replace(/\s|€/g, '').replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+const starsText = (r) => (r ? `${'★'.repeat(Math.round(r.value))}${'☆'.repeat(5 - Math.round(r.value))} ${String(r.value).replace('.', ',')}/5 (${r.count} arvostelua)` : '');
+
+/** Tuotemainoksen yhteenveto: tuote, hinnat ja mistä tiedot tulivat. */
+function viewProductSummary(c) {
+  const p = c.product || {};
+  const sale = p.oldPrice && p.discountPct;
+  const SRC = { shopify: 'verkkokaupan tuotetiedot (Shopify)', jsonld: 'sivun rakenteiset tuotetiedot', meta: 'sivun tuotetagit', sivu: 'sivun teksti' };
+  return [
+    h(
+      'div',
+      { class: 'card product-card' },
+      p.image ? h('img', { src: p.image, alt: p.name, class: 'product-img' }) : null,
+      h(
+        'div',
+        { class: 'stack' },
+        h('h2', { style: 'margin-top:0' }, p.name),
+        h('p', { class: 'product-prices' }, h('span', { class: sale ? 'pp-now on-sale' : 'pp-now' }, fmtEur(p.price, p.currency)), sale ? [h('s', {}, fmtEur(p.oldPrice, p.currency)), h('span', { class: 'pp-pct' }, `−${p.discountPct} %`)] : null),
+        p.rating ? h('p', { class: 'meta' }, starsText(p.rating) + (p.showRating ? '' : ' · piilotettu kuvista')) : null,
+        h(
+          'dl',
+          { class: 'kv' },
+          h('dt', {}, 'Tuotesivu'),
+          h('dd', {}, h('a', { href: p.url || c.url, target: '_blank', rel: 'noopener noreferrer' }, p.url || c.url)),
+          p.brand ? [h('dt', {}, 'Valmistaja'), h('dd', {}, p.brand)] : null,
+          p.customText ? [h('dt', {}, 'Oma teksti kuvassa'), h('dd', {}, p.customText)] : null,
+          h('dt', {}, 'Taustakuva'),
+          h('dd', {}, p.background ? (p.background.startsWith('asset:') ? 'ladattu kuva' : 'valittu kuva') : 'ei (brändin taustaväri)'),
+          h('dt', {}, 'Lähde'),
+          h('dd', {}, (SRC[p.source] || 'käsin') + (p.edited ? ', tarkistettu' : '')),
+          c.schedule ? [h('dt', {}, 'Kampanja-aika'), h('dd', {}, scheduleText(c.schedule))] : null
+        ),
+        sale ? h('p', { class: 'note' }, 'Tarkista ennen julkaisua, että normaalihinta on tuotteen alin hinta 30 päivän ajalta (kuluttajansuojalaki).') : null
+      )
+    ),
+  ];
+}
+
+/** Vaihe 1/1: tuotetiedot. Korjaa nimi ja hinnat, valitse kuvat, lisää taustakuva ja oma teksti. */
+function reviewProduct(c) {
+  const p = c.product || {};
+  const err = h('p', { class: 'error', role: 'alert' });
+  const ok = h('button', { type: 'button', class: 'primary' }, 'Hyväksy ja tee mainokset');
+  const no = h('button', { type: 'button' }, 'Hylkää');
+  const buttons = [ok, no];
+  const name = h('input', { id: 'p-name', value: p.name || '', maxlength: '150', required: true });
+  const dec = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace('.', ','));
+  const price = h('input', { id: 'p-price', value: p.price ? dec(p.price) : '', inputmode: 'decimal', placeholder: 'esim. 79,60', required: true });
+  const old = h('input', { id: 'p-old', value: p.oldPrice ? dec(p.oldPrice) : '', inputmode: 'decimal', placeholder: 'tyhjä = ei alennusta' });
+  const custom = h('input', { id: 'p-text', value: p.customText || '', maxlength: '80', placeholder: 'esim. Joulun kovin kelatarjous' });
+  const showRating = h('input', { type: 'checkbox', id: 'p-stars', checked: p.rating ? p.showRating !== false : false, disabled: !p.rating });
+  const preview = h('p', { class: 'product-prices' });
+  const syncPreview = () => {
+    const now = parseNum(price.value);
+    const was = parseNum(old.value);
+    const pct = pctOf(now, was);
+    preview.replaceChildren(
+      ...[
+        now ? h('span', { class: pct ? 'pp-now on-sale' : 'pp-now' }, fmtEur(now, p.currency)) : h('span', { class: 'meta' }, 'Anna hinta'),
+        pct ? [h('s', {}, fmtEur(was, p.currency)), h('span', { class: 'pp-pct' }, `−${pct} %`)] : null,
+        was && now && was <= now ? h('span', { class: 'error' }, ' Normaalihinnan pitää olla suurempi kuin tarjoushinta.') : null,
+      ]
+        .flat()
+        .filter(Boolean)
+    );
+  };
+  [price, old].forEach((x) => x.addEventListener('input', syncPreview));
+  syncPreview();
+
+  // Tuotekuva: tuotteen kuvat ja sivun muut kuvat.
+  const pageImgs = ((c.profile && c.profile.images) || []).map((i) => i.src);
+  const productImgs = [...new Set([...(p.images || []), ...pageImgs])];
+  let image = p.image || productImgs[0] || '';
+  const imgGrid = h('div', { class: 'profile-images' });
+  const renderImgs = () =>
+    imgGrid.replaceChildren(
+      ...productImgs.map((src, i) => {
+        const r = h('input', { type: 'radio', name: 'p-image', id: `p-img-${i}`, value: src, checked: src === image });
+        r.addEventListener('change', () => (image = src));
+        return h('label', { class: 'card pick', for: r.id }, h('img', { src, alt: '', loading: 'lazy' }), h('span', { class: 'meta' }, r, i < (p.images || []).length ? ' Tuotekuva' : ' Sivun kuva'));
+      })
+    );
+  renderImgs();
+
+  // Taustakuva: ei taustaa, ladattu kuva tai kuvapankin ja sivun kuvat.
+  let background = p.background || '';
+  const uploaded = [...(p.uploadedBackgrounds || [])];
+  const bankImgs = ((c.profile && c.profile.images) || []).filter((i) => i.source === 'kuvapankki' || i.source === 'ladattu').map((i) => i.src);
+  const otherImgs = pageImgs.filter((x) => !bankImgs.includes(x));
+  const bgGrid = h('div', { class: 'profile-images' });
+  const previewOf = (src) => (src.startsWith('asset:') ? `/api/campaigns/${encodeURIComponent(c.id)}/files/${encodeURIComponent(src.split('/').pop())}` : src);
+  const renderBg = () => {
+    const opts = [['', 'Ei taustakuvaa (brändin taustaväri)'], ...uploaded.map((x) => [x, 'Ladattu kuva']), ...bankImgs.map((x) => [x, 'Kuvapankki']), ...otherImgs.map((x) => [x, 'Sivun kuva'])];
+    bgGrid.replaceChildren(
+      ...opts.map(([src, label], i) => {
+        const r = h('input', { type: 'radio', name: 'p-bg', id: `p-bg-${i}`, value: src, checked: src === background });
+        r.addEventListener('change', () => (background = src));
+        return h('label', { class: 'card pick', for: r.id }, src ? h('img', { src: previewOf(src), alt: '', loading: 'lazy' }) : h('div', { class: 'bg-none' }, 'Ei taustaa'), h('span', { class: 'meta' }, r, ' ', label));
+      })
+    );
+  };
+  renderBg();
+  const bgFile = h('input', { type: 'file', id: 'p-bgfile', accept: 'image/jpeg,image/png,image/webp' });
+  const bgInfo = h('p', { class: 'hint' }, 'JPG, PNG tai WebP, enintään 20 Mt. Tallennetaan kampanjaan ja, jos Google Drive on yhdistetty, kampanjan kansioon Driveen.');
+  bgFile.addEventListener('change', async () => {
+    const f = bgFile.files && bgFile.files[0];
+    if (!f) return;
+    if (f.size > 20 * 1024 * 1024) {
+      bgInfo.textContent = 'Kuva on liian suuri (enintään 20 Mt).';
+      return;
+    }
+    bgInfo.textContent = 'Ladataan…';
+    try {
+      const r = await fetch(`/api/campaigns/${encodeURIComponent(c.id)}/background?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'content-type': f.type || 'image/jpeg' }, body: f });
+      if (r.status === 401) toLogin();
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Lataus epäonnistui.');
+      uploaded.push(j.src);
+      background = j.src;
+      renderBg();
+      bgInfo.textContent = j.drive ? `Ladattu ja valittu. Tallennettu myös Driveen: ${j.drive}.` : 'Ladattu ja valittu taustakuvaksi.';
+      bgFile.value = '';
+    } catch (ex) {
+      bgInfo.textContent = ex.message;
+    }
+  });
+
+  ok.onclick = () =>
+    sendReview(c, { step: 'tuote', action: 'hyvaksy', product: { name: name.value, price: price.value, oldPrice: old.value, customText: custom.value, image, background, showRating: showRating.checked } }, buttons, err);
+  no.onclick = () => {
+    if (no.dataset.sure) return sendReview(c, { step: 'tuote', action: 'hylkaa' }, buttons, err);
+    no.dataset.sure = '1';
+    no.textContent = 'Vahvista: pysäytä tuotemainos';
+  };
+  return h(
+    'section',
+    { class: 'review' },
+    h(
+      'div',
+      { class: 'card stack review-bar' },
+      h('h2', { style: 'margin-top:0' }, 'Tarkista tuotetiedot'),
+      h('p', {}, 'Mainokset tehdään näillä tiedoilla. Korjaa nimi ja hinnat tarvittaessa, valitse tuotekuva ja halutessasi taustakuva. Hylkää pysäyttää tuotemainoksen.'),
+      (p.notes || []).length ? h('ul', { class: 'note' }, p.notes.map((n) => h('li', {}, n))) : null,
+      err,
+      h('div', { class: 'actions' }, ok, no)
+    ),
+    h(
+      'div',
+      { class: 'card stack' },
+      h('div', {}, h('label', { for: 'p-name' }, 'Tuotteen nimi'), name),
+      h('div', { class: 'row' }, h('div', {}, h('label', { for: 'p-price' }, 'Hinta nyt (€)'), price), h('div', {}, h('label', { for: 'p-old' }, 'Normaalihinta (€) ', h('span', { class: 'hint' }, '(valinnainen)')), old)),
+      preview,
+      h('p', { class: 'hint' }, 'Alennusprosentti lasketaan hinnoista ja pyöristetään alaspäin. Lain mukaan normaalihintana saa näyttää vain alimman hinnan 30 päivän ajalta: tarkista se ennen julkaisua.'),
+      h('div', {}, h('label', { for: 'p-text' }, 'Oma teksti kuvaan ', h('span', { class: 'hint' }, '(valinnainen, enintään 80 merkkiä)')), custom, h('p', { class: 'hint' }, 'Korvaa agentin kirjoittaman tukilauseen kuvissa. Pienimmissä bannereissa tukilausetta ei näytetä.')),
+      h('label', { class: 'check', for: 'p-stars' }, showRating, p.rating ? ` Näytä arvostelutähdet: ${starsText(p.rating)}` : ' Arvostelutähtiä ei löytynyt sivulta')
+    ),
+    h('h2', {}, 'Tuotekuva'),
+    productImgs.length ? imgGrid : h('p', { class: 'note' }, 'Kuvia ei löytynyt. Mainoksiin tulee brändin väripinta.'),
+    h('h2', {}, 'Taustakuva'),
+    h('div', { class: 'card stack' }, h('div', {}, h('label', { for: 'p-bgfile' }, 'Lataa taustakuva omalta koneelta'), bgFile, bgInfo), h('p', { class: 'hint' }, 'Taustakuvan päällä tuote on valkoisella kortilla, koska tuotekuvan taustaa ei poisteta.')),
+    bgGrid
+  );
 }
 
 // ---------- hyväksynnät ----------
