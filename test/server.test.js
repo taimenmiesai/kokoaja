@@ -253,3 +253,26 @@ test('tuotemainos: osoite pakollinen, brändi välitetään ja taustakuvan latau
   await req('/api/campaigns/kampanja01/review', { method: 'POST', body: JSON.stringify({ step: 'tuote', action: 'hyvaksy', product: { price: '9,90' } }) });
   assert.deepEqual(reviews.at(-1).product, { price: '9,90' });
 });
+
+test('arvostelumainos: tyyppi ja osoite, taustakuva valintavaiheessa, valinnat putkelle', async (t) => {
+  const { req, started, reviews, store } = await start(t);
+  let r = await req('/api/campaigns', { method: 'POST', body: JSON.stringify({ kind: 'arvostelu', reviewType: 'yritys', url: 'Happy Angler' }) });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /verkkokaupan osoite/);
+  r = await req('/api/campaigns', { method: 'POST', body: JSON.stringify({ kind: 'arvostelu', reviewType: 'tuote', url: 'kauppa.example/products/kela', brand: 'Happy Angler' }) });
+  assert.equal(r.status, 202);
+  assert.deepEqual([started.at(-1).kind, started.at(-1).reviewType, started.at(-1).brandKey], ['arvostelu', 'tuote', 'Happy Angler']);
+  r = await req('/api/campaigns', { method: 'POST', body: JSON.stringify({ kind: 'arvostelu', reviewType: 'muu', url: 'kauppa.example' }) });
+  assert.equal(started.at(-1).reviewType, 'yritys', 'oletuksena yritysarvostelu');
+
+  const c = await store.get('kampanja01');
+  Object.assign(c, { kind: 'arvostelu', status: 'review', review: 'arvostelu', reviewAd: { candidates: [] } });
+  await store.save(c);
+  const img = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  r = await req('/api/campaigns/kampanja01/background?name=meri.jpg', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: img });
+  assert.equal(r.status, 200);
+  assert.deepEqual((await store.get('kampanja01')).reviewAd.uploadedBackgrounds, ['asset:kampanja01/tausta-1.jpg']);
+
+  await req('/api/campaigns/kampanja01/review', { method: 'POST', body: JSON.stringify({ step: 'arvostelu', action: 'hyvaksy', reviews: { selected: [{ id: 'a' }] } }) });
+  assert.deepEqual(reviews.at(-1).reviews, { selected: [{ id: 'a' }] });
+});

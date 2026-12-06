@@ -83,13 +83,15 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
   app.post('/api/campaigns', async (req, res) => {
     const body = req.body || {};
     const target = String(body.url || '').trim();
-    const kind = body.kind === 'tuote' ? 'tuote' : null;
+    const kind = ['tuote', 'arvostelu'].includes(body.kind) ? body.kind : null;
+    const reviewType = kind === 'arvostelu' ? (body.reviewType === 'tuote' ? 'tuote' : 'yritys') : null;
+    const pageWord = kind === 'arvostelu' && reviewType === 'yritys' ? 'verkkokaupan' : 'tuotesivun';
     let url = null;
     let brand = null;
     let landingUrl = null;
     try {
-      if (!target) throw new UrlError(kind ? 'Anna tuotesivun osoite.' : 'Anna sivuston osoite tai brändin nimi.');
-      if (kind && !looksLikeUrl(target)) throw new UrlError('Anna tuotesivun osoite (esim. https://kauppa.fi/products/tuote).');
+      if (!target) throw new UrlError(kind ? `Anna ${pageWord} osoite.` : 'Anna sivuston osoite tai brändin nimi.');
+      if (kind && !looksLikeUrl(target)) throw new UrlError(pageWord === 'verkkokaupan' ? 'Anna verkkokaupan osoite (esim. https://kauppa.fi).' : 'Anna tuotesivun osoite (esim. https://kauppa.fi/products/tuote).');
       if (looksLikeUrl(target)) url = await checkedUrl(target, allowPrivate);
       else {
         brand = target.replace(/\s+/g, ' ').slice(0, 80);
@@ -133,7 +135,7 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
     queued++;
     // Tuotemainoksen brändi (valinnainen): brändin määritykset ja logo haetaan tällä nimellä.
     const brandKey = kind ? String(body.brand || '').replace(/\s+/g, ' ').trim().slice(0, 80) || null : null;
-    const { campaign, done } = await pipeline.start({ kind, url: url ? url.href : '', brand, brandKey, landingUrl: kind ? null : landingUrl, uploadFolder, theme: kind ? '' : theme, goal, ...options });
+    const { campaign, done } = await pipeline.start({ kind, ...(reviewType ? { reviewType } : {}), url: url ? url.href : '', brand, brandKey, landingUrl: kind ? null : landingUrl, uploadFolder, theme: kind ? '' : theme, goal, ...options });
     done.finally(() => queued--);
     // Jonotilassa uusi kampanja käynnistää Claude-ajon, ellei ajo ole jo käynnissä.
     if (routine && pipeline.mode === 'queue') routine.fire(`Uusi kampanja ${campaign.id}: ${url ? url.href : brand}`);
@@ -169,7 +171,8 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
   app.post('/api/campaigns/:id/review', async (req, res) => {
     const b = req.body || {};
     const product = b.product && typeof b.product === 'object' ? b.product : null;
-    const r = await pipeline.review(req.params.id, { step: String(b.step || ''), action: String(b.action || ''), note: String(b.note || ''), exclude: Array.isArray(b.exclude) ? b.exclude.slice(0, 50).map(String) : [], ...(product ? { product } : {}) });
+    const reviews = b.reviews && typeof b.reviews === 'object' ? b.reviews : null;
+    const r = await pipeline.review(req.params.id, { step: String(b.step || ''), action: String(b.action || ''), note: String(b.note || ''), exclude: Array.isArray(b.exclude) ? b.exclude.slice(0, 50).map(String) : [], ...(product ? { product } : {}), ...(reviews ? { reviews } : {}) });
     if (!r.ok) return res.status(r.status).json({ error: r.error });
     r.done.catch((err) => console.error('Kampanjan jatkaminen epäonnistui:', err));
     // Jonotilassa seuraavat tekstit kirjoittaa Claude-ajo, ellei se ole jo käynnissä.
@@ -183,10 +186,11 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
   app.post('/api/campaigns/:id/background', express.raw({ type: 'image/*', limit: MAX_UPLOAD }), async (req, res) => {
     const c = await store.get(req.params.id);
     if (!c) return res.status(404).json({ error: 'Kampanjaa ei löytynyt.' });
-    if (c.kind !== 'tuote' || c.status !== 'review' || c.review !== 'tuote') return res.status(409).json({ error: 'Taustakuvan voi ladata vain tuotetietojen tarkistuksessa.' });
+    const holder = c.kind === 'arvostelu' ? 'reviewAd' : 'product';
+    if (!['tuote', 'arvostelu'].includes(c.kind) || c.status !== 'review' || c.review !== c.kind) return res.status(409).json({ error: 'Taustakuvan voi ladata vain tuotetietojen tai arvostelujen tarkistuksessa.' });
     const type = String(req.headers['content-type'] || '').split(';')[0].trim();
     if (!BG_TYPES[type] || !Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Taustakuvan pitää olla JPG, PNG tai WebP.' });
-    const list = (c.product && c.product.uploadedBackgrounds) || [];
+    const list = (c[holder] && c[holder].uploadedBackgrounds) || [];
     if (list.length >= 5) return res.status(400).json({ error: 'Taustakuvia voi ladata enintään viisi.' });
     const name = `tausta-${list.length + 1}.${BG_TYPES[type]}`;
     await store.putAsset(c.id, name, type, req.body);
@@ -195,7 +199,7 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
     if (drive) {
       try {
         if ((await drive.status()).connected) {
-          const folder = c.uploadFolder || (await drive.campaignFolder({ brand: c.brandKey || brandFromUrl(c.url), theme: 'tuotemainos' }));
+          const folder = c.uploadFolder || (await drive.campaignFolder({ brand: c.brandKey || brandFromUrl(c.url), theme: c.kind === 'arvostelu' ? 'arvostelumainos' : 'tuotemainos' }));
           await drive.upload(folder.id, String(req.query.name || name).slice(0, 120), type, req.body);
           drivePath = folder.path || (folder.name ? `Kokoaja/${folder.name}` : null);
         }
@@ -204,7 +208,7 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
       }
     }
     const fresh = await store.get(c.id);
-    fresh.product = { ...fresh.product, uploadedBackgrounds: [...((fresh.product && fresh.product.uploadedBackgrounds) || []), src] };
+    fresh[holder] = { ...fresh[holder], uploadedBackgrounds: [...((fresh[holder] && fresh[holder].uploadedBackgrounds) || []), src] };
     await store.save(fresh);
     res.json({ src, preview: `/api/campaigns/${encodeURIComponent(c.id)}/files/${name}`, drive: drivePath });
   });
