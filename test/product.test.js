@@ -74,6 +74,28 @@ test('JSON-LD: tuoteryhmä, yliviivattu hinta, arvostelut ja sivun varahinnat', 
   assert.ok(none.notes.some((n) => /Hintaa ei löytynyt/.test(n)));
 });
 
+test('hintahistoria: 30 päivän alin hinta vertailuhinnaksi', () => {
+  assert.equal(P.parseDate('13.11.2026'), '2026-11-13');
+  assert.equal(P.parseDate('2026-1-5'), '2026-01-05');
+  assert.equal(P.parseDate('5.13.2026'), null);
+  const rows = P.parseHistory([{ date: '13.11.2026', price: '3,20 €' }, { date: '07.11.2026', price: '7,11 €' }, { date: 'x', price: '1 €' }]);
+  assert.deepEqual(rows, [{ date: '2026-11-07', price: 7.11 }, { date: '2026-11-13', price: 3.2 }]);
+  // Happy Anglerin esimerkki: sivulla 7,99 € yliviivattuna, historian alin ennen alennusta 7,11 €.
+  const raw = { meta: { title: 'Cullshad', amount: '3.20', currency: 'EUR' }, dom: { strike: ['7,99 €'], history: [{ date: '13.11.2026', price: '3,20 €' }, { date: '07.11.2026', price: '7,11 €' }] } };
+  const p = P.parseProduct(raw, { url: 'https://k.fi/products/cullshad' });
+  assert.deepEqual([p.price, p.oldPrice, p.originalOldPrice, p.discountPct, p.priceHistory.lowest30], [3.2, 7.11, 7.99, 54, 7.11]);
+  assert.ok(p.notes.some((n) => /hintahistorian 30 päivän alimpaan/.test(n)));
+  // Tuote on ollut halvempi 30 päivän aikana: alennusta ei näytetä.
+  const low = P.parseProduct({ meta: { title: 'X', amount: '5' }, dom: { strike: ['9 €'], history: [{ date: '01.11.2026', price: '4 €' }, { date: '10.11.2026', price: '5 €' }] } });
+  assert.deepEqual([low.oldPrice, low.originalOldPrice, low.discountPct], [null, 9, null]);
+  // Vain nykyinen hinta historiassa: vertailuhinta jää sivun mukaiseksi.
+  const only = P.parseProduct({ meta: { title: 'X', amount: '5' }, dom: { strike: ['9 €'], history: [{ date: '10.11.2026', price: '5 €' }] } });
+  assert.deepEqual([only.oldPrice, only.priceHistory.lowest30], [9, null]);
+  // Ilman sivun normaalihintaa alennusta ei keksitä.
+  const none = P.parseProduct({ meta: { title: 'X', amount: '5' }, dom: { history: [{ date: '01.11.2026', price: '9 €' }, { date: '10.11.2026', price: '5 €' }] } });
+  assert.equal(none.oldPrice, null);
+});
+
 test('tarkistusvaiheen muokkaukset tarkistetaan', () => {
   const base = { name: 'Kela', price: 79.6, oldPrice: 199, images: ['https://k.fi/a.jpg'], image: 'https://k.fi/a.jpg', rating: { value: 4.4, count: 5 }, uploadedBackgrounds: ['asset:x/tausta-1.jpg'] };
   const e = P.applyEdits(base, { name: ' Uusi  kela ', price: '69,90', oldPrice: '', customText: 'Joulutarjous', image: 'https://evil.example/x.jpg', background: 'asset:x/tausta-1.jpg', showRating: false }, { images: [] });
@@ -178,7 +200,8 @@ test('tuotemainos syntyy tuotesivulta: haku, tarkistus, yksi mainos ja tuotekuva
     const a = await store.getAsset(c.id, name);
     assert.ok(a && a.data.length > 3000, name);
   }
-  assert.ok(c.checks.product.some((x) => x.status === 'warn' && /30 päivän/.test(x.check)));
+  assert.deepEqual(p.priceHistory.lowest30, 199);
+  assert.ok(c.checks.product.some((x) => x.status === 'ok' && /30 päivän/.test(x.check) && /hintahistoriasta/.test(x.note)));
   assert.ok(c.checks.product.some((x) => /Arvostelutähdet/.test(x.check)));
 
   // Monista luonnokseksi: valinnat tulevat uuden ajon oletuksiksi. Ilman kuvakokoja ja tuotekuvaa
@@ -198,4 +221,18 @@ test('tuotemainos syntyy tuotesivulta: haku, tarkistus, yksi mainos ja tuotekuva
   assert.deepEqual(done2.meta.ads[0].assets, {}, 'ei kuvia ilman kuvakokoja');
   assert.ok(done2.meta.ads[0].links.facebook, 'linkki silti');
   assert.equal(done2.product.noImage, true);
+});
+
+test('vertailuhinnan tarkistus hintahistoriasta', () => {
+  const { productChecks } = require('../lib/pipeline');
+  const h = { rows: [{ date: '2026-11-07', price: 7.11 }, { date: '2026-11-13', price: 3.2 }], lowest30: 7.11, source: 'sivu' };
+  const row = (p) => productChecks({ name: 'X', price: 3.2, currency: 'EUR', image: 'x', ...p }).find((r) => /30 päivän/.test(r.check));
+  assert.equal(row({ oldPrice: 7.11, discountPct: 54, priceHistory: h }).status, 'ok');
+  const bad = row({ oldPrice: 7.99, discountPct: 59, priceHistory: h });
+  assert.equal(bad.status, 'bad');
+  assert.match(bad.note, /7,11/);
+  assert.match(bad.note, /07\.11\.2026/);
+  assert.equal(row({ oldPrice: 7.99, discountPct: 59 }).status, 'warn');
+  assert.match(row({ oldPrice: 7.99, discountPct: 59 }).note, /ei löytynyt hintahistoriaa/);
+  assert.equal(row({ oldPrice: null }), undefined);
 });
