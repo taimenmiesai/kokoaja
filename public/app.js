@@ -868,8 +868,31 @@ function reviewProduct(c) {
         .filter(Boolean)
     );
   };
+  // Hintahistoria tuotesivulta: 30 päivän alin hinta on suurin sallittu normaalihinta.
+  const hist = p.priceHistory || null;
+  const lowest = hist && hist.lowest30;
+  const fiDate = (d) => d.split('-').reverse().join('.');
+  const histWarn = h('p', { class: 'error', role: 'status' });
+  const historyInfo = h(
+    'div',
+    { class: 'stack' },
+    h(
+      'p',
+      { class: 'hint' },
+      'Alennusprosentti lasketaan hinnoista ja pyöristetään alaspäin. Lain mukaan normaalihintana saa näyttää vain alimman hinnan 30 päivän ajalta. ',
+      lowest ? `Tuotesivun hintahistorian mukaan se on ${fmtEur(lowest, p.currency)}.` : hist ? 'Tuotesivun hintahistoriassa ei ole alennusta edeltävää hintaa: tarkista se ennen julkaisua.' : 'Tuotesivulta ei löytynyt hintahistoriaa: tarkista se ennen julkaisua.'
+    ),
+    hist && hist.rows && hist.rows.length ? h('p', { class: 'meta' }, 'Hintahistoria: ' + hist.rows.map((r) => `${fiDate(r.date)} ${fmtEur(r.price, p.currency)}`).join(' · ')) : null,
+    histWarn
+  );
+  const syncHistory = () => {
+    const was = parseNum(old.value);
+    histWarn.textContent = lowest && was && was > lowest + 0.005 ? `Normaalihinta on korkeampi kuin 30 päivän alin hinta ${fmtEur(lowest, p.currency)}.` : '';
+  };
   [price, old].forEach((x) => x.addEventListener('input', syncPreview));
+  old.addEventListener('input', syncHistory);
   syncPreview();
+  syncHistory();
 
   // Tuotekuva: tuotteen kuvat ja sivun muut kuvat.
   const pageImgs = ((c.profile && c.profile.images) || []).map((i) => i.src);
@@ -960,7 +983,7 @@ function reviewProduct(c) {
       h('div', {}, h('label', { for: 'p-name' }, 'Tuotteen nimi'), name),
       h('div', { class: 'row' }, h('div', {}, h('label', { for: 'p-price' }, 'Hinta nyt (€)'), price), h('div', {}, h('label', { for: 'p-old' }, 'Normaalihinta (€) ', h('span', { class: 'hint' }, '(valinnainen)')), old)),
       preview,
-      h('p', { class: 'hint' }, 'Alennusprosentti lasketaan hinnoista ja pyöristetään alaspäin. Lain mukaan normaalihintana saa näyttää vain alimman hinnan 30 päivän ajalta: tarkista se ennen julkaisua.'),
+      historyInfo,
       h('div', {}, h('label', { for: 'p-text' }, 'Oma teksti kuvaan ', h('span', { class: 'hint' }, '(valinnainen, enintään 80 merkkiä)')), custom, h('p', { class: 'hint' }, 'Korvaa agentin kirjoittaman tukilauseen kuvissa. Pienimmissä bannereissa tukilausetta ei näytetä.')),
       h('label', { class: 'check', for: 'p-stars' }, showRating, p.rating ? ` Näytä arvostelutähdet: ${starsText(p.rating)}` : ' Arvostelutähtiä ei löytynyt sivulta')
     ),
