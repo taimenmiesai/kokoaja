@@ -275,3 +275,15 @@ button.danger:hover:not(:disabled) { background: var(--bad-bg); }
 }
 @media (prefers-reduced-motion: reduce) { .archive .chev, .subtoggle span { transition: none; } }
 .lg-mail { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--muted); font-style: normal; font-size: 10px; }
+
+/* Brändin muokkaus */
+.brand-row { display: flex; gap: 12px; align-items: flex-start; padding-top: 12px; border-top: 1px solid var(--border); }
+.brand-row:first-child { border-top: 0; padding-top: 0; }
+.brand-row > .link { flex: none; margin-top: 8px; }
+.brand-cols { display: grid; gap: 10px; grid-template-columns: auto minmax(160px, 1fr) 2fr; align-items: center; }
+.brand-cols.wide-first { grid-template-columns: 3fr minmax(130px, 1fr) minmax(130px, 1fr); }
+.brand-cols.half { grid-template-columns: 1fr 2fr; }
+.brand-save { position: sticky; bottom: 0; z-index: 2; }
+@media (max-width: 700px) {
+  .brand-cols, .brand-cols.wide-first, .brand-cols.half { grid-template-columns: 1fr; }
+}

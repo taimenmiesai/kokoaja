@@ -134,7 +134,23 @@ async function showHome() {
       brandPick.hidden = false;
     })
     .catch(() => {});
-  const landing = h('input', { id: 'landingUrl', name: 'landingUrl', type: 'url', inputmode: 'url', autocomplete: 'off', placeholder: 'https://yritys.fi/kampanja' });
+  const landing = h('input', { id: 'landingUrl', name: 'landingUrl', type: 'url', inputmode: 'url', autocomplete: 'off', placeholder: 'https://yritys.fi/kampanja', list: 'landingPages' });
+  // Brändin tallennetut kohdesivut (Asetukset → Brändit → Muokkaa) ehdotuksina.
+  const landingList = h('datalist', { id: 'landingPages' });
+  const landingInfo = h('p', { class: 'hint', hidden: true });
+  let pagesTimer = null;
+  const lookupPages = () => {
+    clearTimeout(pagesTimer);
+    pagesTimer = setTimeout(async () => {
+      const target = url.value.trim();
+      let pages = [];
+      if (target.length >= 2) pages = ((await api('/api/brand-settings?lite=1&name=' + encodeURIComponent(target)).catch(() => null)) || {}).saved?.landingPages || [];
+      if (url.value.trim() !== target) return;
+      landingList.replaceChildren(...pages.map((p) => h('option', { value: p.url }, p.name)));
+      landingInfo.hidden = !pages.length;
+      landingInfo.textContent = pages.length ? `Brändin kohdesivut: ${pages.map((p) => p.name).join(', ')}. Valitse kentästä tai kirjoita oma.` : '';
+    }, 500);
+  };
   // Google Drive: yhteyden tila ja kuvien lataus
   const drive = config.drive ? await api('/api/drive/status').catch(() => ({ configured: true, connected: false })) : { configured: false, connected: false };
   const files = h('input', { id: 'uploads', name: 'uploads', type: 'file', accept: 'image/*', multiple: true, disabled: !drive.connected });
@@ -308,6 +324,8 @@ async function showHome() {
       {},
       h('label', { for: 'landingUrl' }, 'Kohdelinkki ', h('span', { class: 'hint' }, '(valinnainen)')),
       landing,
+      landingList,
+      landingInfo,
       h('p', { class: 'hint' }, 'Sivu, jolle kaikki mainokset ja uutiskirjeen pääpainike ohjaavat. Tyhjänä agentit valitsevat kohdesivut sivustolta. Brändin nimellä tehdyssä kampanjassa käytetään muuten brändin tiedoissa olevaa sivustoa.')
     ),
     driveRow,
@@ -338,7 +356,7 @@ async function showHome() {
     err,
     h('div', { class: 'actions' }, btn)
   );
-  url.addEventListener('input', () => ((err.hidden = true), syncFiles(), lookupLogo()));
+  url.addEventListener('input', () => ((err.hidden = true), syncFiles(), lookupLogo(), lookupPages()));
   loadBrands();
   for (const f of [logoMain, logoDark]) f.input.addEventListener('change', () => ((err.hidden = true), syncLogo()));
   theme.addEventListener('input', syncFiles);
@@ -928,6 +946,9 @@ function viewChecks(c) {
   if (k.imageBank && k.imageBank.length) out.push(h('h2', {}, 'Kuvapankki'), checkTable(k.imageBank));
   if (k.uploads && k.uploads.length) out.push(h('h2', {}, 'Ladatut kuvat'), checkTable(k.uploads));
   if (k.logo && k.logo.length) out.push(h('h2', {}, 'Logo'), checkTable(k.logo));
+  if (k.brandSettings && k.brandSettings.length) out.push(h('h2', {}, 'Brändin määritykset'), checkTable(k.brandSettings));
+  const rules = [...(k.metaRules || []), ...(k.googleRules || []), ...(k.emailRules || [])];
+  if (rules.length) out.push(h('h2', {}, 'Brändin säännöt'), checkTable(rules));
   for (const a of k.meta || []) out.push(h('h2', {}, `Meta: ${a.adId}`), checkTable(a.items));
   if (k.metaAi && k.metaAi.length) out.push(h('h2', {}, 'Meta: Zuckerbergin tarkistuslista'), checkTable(k.metaAi));
   if (k.google && k.google.length) out.push(h('h2', {}, 'Google Ads'), checkTable(k.google));
@@ -954,6 +975,7 @@ async function route() {
     if (m) await showCampaign(m[1], m[2]);
     else if (page === 'kampanjat') await showCampaigns(params);
     else if (page === 'kalenteri') await showCalendar();
+    else if (page === 'asetukset' && /^#\/asetukset\/brandi\b/.test(hash)) await showBrandEdit(params.get('nimi'));
     else if (page === 'asetukset') await showSettings();
     else {
       await showHome();

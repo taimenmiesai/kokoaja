@@ -72,6 +72,16 @@ Osoitekenttään voi kirjoittaa brändin nimen (esim. `Uittokalusto`). Silloin k
 - Logo (tiedostonimessä "logo") ja kansion kuvat. Mainossarjat-kansioiden vanhoja mainoksia ei käytetä.
 - Sivustoa ei lueta eikä Dalton tarkasta sitä. Mainokset ohjaavat kohdelinkkiin tai, jos sitä ei anneta, brändin tiedoista löytyvään sivustoon (esim. "uittokalusto.fi").
 
+## Brändin muokkaus
+
+Asetukset → Brändit → **Muokkaa** avaa brändin oman sivun. Kentät esitäytetään Driven Brändin rakennuspalikat -taulukosta, mutta muutokset tallennetaan kokoajan tietokantaan (settings-taulu, avain `brand:<nimi>`), eikä Driven taulukkoa muuteta. Värit ja fontit ohittavat Driven arvot vain, jos niitä on muutettu. Määritykset luetaan kampanjan luonnissa, joten ne koskevat vain uusia kampanjoita.
+
+- **Värit:** pää-, CTA-, teksti- ja taustaväri sekä lisävärit käyttötarkoituksineen. Mainoskuvissa näkyvät laatta (storyn yläotsikko), tausta-alue (tekstipaneeli), tumma pohja ja viiva (paneelin yläreuna); CTA-väri bannerien ja uutiskirjeen painikkeessa. Tarjous-, toissijainen painike- ja muut värit menevät tekoälyn ohjeeseen.
+- **Mainoslauseet ja arvolupaukset:** "Sanatarkasti" (enintään yksi lause mainosta kohden) tai "Ideaksi".
+- **Äänensävy, kielletyt sanat, pakolliset maininnat ja CTA-tekstit** menevät kaikkien agenttien kehotteeseen `<brändin-säännöt>`-osiona. Jos vastauksessa on kielletty sana (myös taivutettuna), agentti kirjoittaa vastauksen kerran uudelleen (jonotilassa tehtävä `<agentti>-korjaus`), ja tulos näkyy tarkistuksissa kohdassa Brändin säännöt.
+- **Kohdesivut** näkyvät Uusi kampanja -lomakkeen Kohdelinkki-kentän ehdotuksina.
+- **Fontit** (Google Fonts) ja **logot** (Driveen kuten lomakkeelta).
+
 ## Navigaatio, kampanjat ja kalenteri
 
 Yläpalkissa: Uusi kampanja · Kampanjat (alavalikossa brändit ja arkistoidut) · Kalenteri · Asetukset · Kirjaudu ulos. Mobiilissa valikko aukeaa ☰-painikkeesta.

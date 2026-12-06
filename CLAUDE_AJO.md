@@ -2,7 +2,7 @@
 
 Kun palvelimella ei ole `ANTHROPIC_API_KEY`-muuttujaa, kokoaja jättää kampanjan tekstitehtävät jonoon. Claude Code -tehtävä "Kokoajan Claude-ajo" hakee ne, kirjoittaa vastaukset Claude-tilauksella ja palauttaa ne. Sivu tekee sen jälkeen kuvat, uutiskirjeen ja tarkistukset itse.
 
-Yhdessä kampanjassa on enintään neljä tehtävää peräkkäin: `strategia`, `zuckerberg`, `larry` ja `stefu`. Valitsematta jätettyjen kanavien tehtäviä ei tule. Seuraava tehtävä ilmestyy vasta, kun edellinen on käsitelty ja kuvat tehty, yleensä alle kahdessa minuutissa. Rungon jälkeen kampanja pysähtyy käyttäjän hyväksyntään (runko ja sivuprofiili). Luo uusi tuo uuden `strategia`-tehtävän, ja sivuprofiilin hyväksyntä tuo seuraavat tehtävät. Molemmat käynnistävät ajon uudelleen, jos se ei ole käynnissä.
+Yhdessä kampanjassa on enintään neljä tehtävää peräkkäin: `strategia`, `zuckerberg`, `larry` ja `stefu`. Valitsematta jätettyjen kanavien tehtäviä ei tule. Seuraava tehtävä ilmestyy vasta, kun edellinen on käsitelty ja kuvat tehty, yleensä alle kahdessa minuutissa. Rungon jälkeen kampanja pysähtyy käyttäjän hyväksyntään (runko ja sivuprofiili). Luo uusi tuo uuden `strategia`-tehtävän, ja sivuprofiilin hyväksyntä tuo seuraavat tehtävät. Molemmat käynnistävät ajon uudelleen, jos se ei ole käynnissä. Jos vastauksessa on brändin kiellettyjä sanoja, perään tulee korjaustehtävä (esim. `zuckerberg-korjaus`), jossa on edellinen vastaus ja löydetyt sanat; ajo käsittelee sen kuten muutkin.
 
 Kuvatekstien säännöt (bannerien asetteluohje, [docs/bannerien-asettelu.md](docs/bannerien-asettelu.md)) tulevat tehtävän `system`-tekstissä, joten ajon ei tarvitse lukea ohjetta erikseen.
 
