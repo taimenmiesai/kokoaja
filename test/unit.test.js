@@ -59,7 +59,7 @@ test('mainoksen tarkistukset löytävät ongelmat', () => {
   };
   const r = Object.fromEntries(checkAd(ad, { origin: 'https://a.fi', focusKeyword: 'tammipöytä' }).map((c) => [c.check, c.status]));
   assert.equal(r['FB-otsikko enintään 40 merkkiä'], 'warn');
-  assert.equal(r['Kuvan otsikko enintään ~6 sanaa'], 'bad');
+  assert.equal(r['Kuvan otsikko enintään 7 sanaa'], 'bad');
   assert.equal(r['Ei henkilökohtaisiin ominaisuuksiin viittaavaa tekstiä'], 'bad');
   assert.equal(r['Ei näytöttömiä superlatiiveja'], 'warn');
   assert.equal(r['Kohdesivu on mainostajan omalla sivustolla'], 'bad');
@@ -235,4 +235,42 @@ test('valinnat: kuvakoot ja uutiskirjepohjat', () => {
   assert.throws(() => parseOptions({ channels: ['google_display', 'uutiskirje'], sizes: ['newsletter_hero'] }, now), /Google Display/);
   assert.deepEqual(parseOptions({ channels: ['uutiskirje'], sizes: [] }, now).sizes, [], 'kirjeen pääkuva on valinnainen');
   assert.deepEqual(parseOptions({ channels: ['google_haku'] }, now).sizes, [], 'haku ei tarvitse kuvia');
+});
+
+test('mainoskuvat noudattavat bannerien asetteluohjetta', () => {
+  const { creativeHtml, SIZES } = require('../lib/creative');
+  const ad = { kicker: 'Uutuus', headline: 'Tammipöytä omaan keittiöön', sub: 'Tehty käsin Tampereella.', callToAction: 'Tutustu', imageUrl: 'https://a.fi/k.jpg', imageAlt: 'Pöytä', story: { headline: 'Mikä pöytä?', sub: 's', teaser: 't' } };
+  const ctx = { brand: { primary: '#2E7D5B', primaryDeep: '#225E44', onPrimary: '#fff', dark: '#111', light: '#F5F5F0', text: '#222', fontHeading: 'Inter', fontBody: 'Inter' }, brandName: 'Puuverstas', logo: 'https://a.fi/logo.png', domain: 'a.fi' };
+  const order = (html, ...marks) => marks.map((m) => html.indexOf(m, html.indexOf('<body'))).every((i, n, a) => i >= 0 && (n === 0 || i > a[n - 1]));
+  for (const f of Object.keys(SIZES).filter((k) => k.startsWith('banner_'))) {
+    const html = creativeHtml(ad, f, ctx);
+    const [w, h] = SIZES[f];
+    assert.ok(html.includes('bn-cta'), `${f}: CTA puuttuu`);
+    assert.ok(!html.includes('Uutuus'), `${f}: yläotsikko ei kuulu banneriin`);
+    assert.ok(!/data-min="([0-9]|1[01])"/.test(html), `${f}: fontti liian pieni`);
+    if (h <= 60) continue;
+    const brand = 'class="cr-brand';
+    if (w / h >= 3) assert.ok(order(html, brand, 'cr-head', 'bn-cta'), `${f}: vaaka logo → otsikko → CTA`);
+    else if (h / w >= 1.8) assert.ok(order(html, brand, 'cr-head', 'cr-img', 'bn-cta'), `${f}: pysty logo → otsikko → kuva → CTA`);
+    else assert.ok(order(html, brand, 'cr-img', 'cr-head', 'bn-cta'), `${f}: neliö logo → kuva ja otsikko → CTA`);
+    if (!html.includes('bn-photo')) assert.ok(html.includes('bn-frame'), `${f}: vaalea pohja tarvitsee kehyksen`);
+  }
+  for (const f of ['facebook', 'instagram', 'instagram_square', 'display_square']) {
+    const html = creativeHtml(ad, f, ctx);
+    assert.ok(order(html, 'cr-brand cr-plate', 'cr-head'), `${f}: logo ennen otsikkoa`);
+    const body = html.slice(html.indexOf('<body'));
+    assert.ok(!body.includes('Uutuus') && !body.includes('bn-cta'), `${f}: ei yläotsikkoa eikä painiketta`);
+  }
+  assert.ok(creativeHtml(ad, 'story', ctx).includes('Uutuus'));
+});
+
+test('kuvan otsikon ja bannerin CTA:n pituus tarkistetaan', () => {
+  const { headlineStatus } = require('../lib/checks');
+  assert.equal(headlineStatus('Yksi kaksi kolme neljä viisi kuusi seitsemän'), 'ok');
+  assert.equal(headlineStatus('Yksi kaksi kolme neljä viisi kuusi seitsemän kahdeksan'), 'warn');
+  const { checkGoogle } = require('../lib/google');
+  const r = checkGoogle({ display: { ads: [{ angle: 'a', shortHeadlines: [], longHeadline: '', descriptions: [], businessName: 'x', landingUrl: 'https://a.fi/', finalUrl: 'https://a.fi/?utm_campaign=c', imageAlt: 'Kuvaava teksti', headline: 'Lyhyt otsikko', callToAction: 'Lue lisää ja tilaa heti' }] } }, { origin: 'https://a.fi' });
+  const by = Object.fromEntries(r.map((c) => [c.check, c.status]));
+  assert.equal(by['Bannerin otsikko enintään 7 sanaa'], 'ok');
+  assert.equal(by['Bannerin CTA 1–2 sanaa'], 'warn');
 });
