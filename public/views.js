@@ -9,14 +9,29 @@ const DAY_MS = 864e5;
 const BRAND_COLORS = ['#2f6db5', '#c8384c', '#a86400', '#24894f', '#7356c4', '#0d7f86', '#9a4f24', '#b0306f', '#4f6b2a', '#5a5f9e'];
 const MONTHS_FI = ['tammi', 'helmi', 'maalis', 'huhti', 'touko', 'kesä', 'heinä', 'elo', 'syys', 'loka', 'marras', 'joulu'];
 
-/** Kampanjan brändi: brändin nimi tai sivuston osoitteen nimi ilman www-alkua. */
-function brandOf(c) {
-  if (c.brand) return c.brand;
+/** Sivuston osoite → brändin nimi, kerätty kampanjoista, joiden runko kertoo nimen. */
+const hostNames = {};
+const hostOf = (c) => {
   try {
     return new URL(c.url).hostname.replace(/^www\./, '');
   } catch {
-    return c.url || 'Tuntematon';
+    return '';
   }
+};
+function learnBrandNames(campaigns) {
+  for (const c of campaigns) {
+    const host = hostOf(c);
+    if (host && c.brandName && !c.brand && !hostNames[host]) hostNames[host] = c.brandName;
+  }
+}
+
+/** Kampanjan brändi: brändin nimi, kampanjarungon mainostajan nimi tai sivuston osoite ilman www-alkua. */
+function brandOf(c) {
+  if (c.brand) return c.brand;
+  if (c.brandName) return c.brandName;
+  const host = hostOf(c);
+  if (host && hostNames[host]) return hostNames[host];
+  return host || c.url || 'Tuntematon';
 }
 
 /** ISO-aika Suomen päiväksi (UTC-keskiyö millisekunteina), jotta päivät osuvat kalenterissa oikein. */
@@ -187,6 +202,7 @@ function crumbs(...items) {
 
 async function loadCampaigns() {
   const { campaigns } = await api('/api/campaigns');
+  learnBrandNames(campaigns);
   nav.brands(campaigns);
   return campaigns;
 }
