@@ -143,6 +143,7 @@ test('tuotemainos syntyy tuotesivulta: haku, tarkistus, yksi mainos ja tuotekuva
   assert.deepEqual(p.rating, { value: 4.4, count: 190 });
   assert.match(p.image, /kuva1\.svg$/);
   assert.equal(p.reviews[0].title, 'Loistava kela');
+  assert.deepEqual([p.reviews[0].score, p.reviews[0].body, p.reviews[0].lang, p.reviews[0].date, p.reviews[0].verified], [5, 'Pyörii kevyesti ja jarru toimii hyvin.', 'fi', '2026-11-02 10:00:00 UTC', true]);
   assert.equal(c.title, 'Westin W4 50 hyrräkela');
 
   // Virheellinen hinta hylätään heti, sitten hyväksytään korjattuna.
