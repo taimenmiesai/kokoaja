@@ -21,6 +21,17 @@ const MAX_QUEUE = 3;
 /** Onko syöte osoite (sisältää pisteen, ei välilyöntejä) vai brändin nimi. */
 const looksLikeUrl = (s) => /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || (/\.[a-z]{2,}(\/|$|:)/i.test(s) && !/\s/.test(s));
 
+/** Brändin nimi lomakkeen kentästä: osoitteesta verkkotunnus (www.puuverstas.fi → Puuverstas), muuten nimi sellaisenaan. */
+function brandOf(target) {
+  const t = String(target || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+  if (!looksLikeUrl(t)) return t;
+  try {
+    return brandFromUrl(parseUserUrl(t).href);
+  } catch {
+    return '';
+  }
+}
+
 /** Tarkistaa käyttäjän osoitteen ja sen, ettei se ole sisäverkossa. */
 async function checkedUrl(input, allowPrivate) {
   const url = parseUserUrl(input);
@@ -219,15 +230,7 @@ function createApp({ store, pipeline, routine = null, drive = null, auth = null,
   app.post('/api/drive/folders', async (req, res) => {
     if (!drive) return res.status(404).json({ error: 'Google Drive ei ole käytössä.' });
     const body = req.body || {};
-    const target = String(body.target || '').trim();
-    let brand = target;
-    if (looksLikeUrl(target)) {
-      try {
-        brand = brandFromUrl(parseUserUrl(target).href);
-      } catch {
-        brand = '';
-      }
-    }
+    const brand = brandOf(body.target);
     if (!brand) return res.status(400).json({ error: 'Anna ensin sivuston osoite tai brändin nimi.' });
     try {
       res.json(await drive.campaignFolder({ brand, theme: String(body.theme || '').trim() }));
@@ -243,6 +246,31 @@ function createApp({ store, pipeline, routine = null, drive = null, auth = null,
     try {
       const f = await drive.upload(req.params.id, String(req.query.name || 'kuva'), String(req.headers['content-type'] || '').split(';')[0].trim(), req.body);
       res.json(f);
+    } catch (err) {
+      driveErr(res, err);
+    }
+  });
+
+  /** Brändille aiemmin ladattu logo (muistetaan saman brändin seuraaviin kampanjoihin). */
+  app.get('/api/drive/logo', async (req, res) => {
+    if (!drive) return res.status(404).json({ error: 'Google Drive ei ole käytössä.' });
+    const brand = brandOf(req.query.target);
+    if (brand.length < 2) return res.json({ brand, logo: null });
+    try {
+      res.json({ brand, logo: await drive.findLogo(brand) });
+    } catch (err) {
+      driveErr(res, err);
+    }
+  });
+
+  /** Tallentaa brändin logon brändikansioon (tai Kokoaja/Logot). Runko on kuvan tavut. */
+  app.post('/api/drive/logo', express.raw({ type: 'image/*', limit: MAX_UPLOAD }), async (req, res) => {
+    if (!drive) return res.status(404).json({ error: 'Google Drive ei ole käytössä.' });
+    if (!Buffer.isBuffer(req.body)) return res.status(400).json({ error: 'Lähetä logo kuvatiedostona.' });
+    const brand = brandOf(req.query.target);
+    if (brand.length < 2) return res.status(400).json({ error: 'Anna ensin sivuston osoite tai brändin nimi.' });
+    try {
+      res.json({ brand, logo: await drive.saveLogo(brand, String(req.headers['content-type'] || '').split(';')[0].trim(), req.body) });
     } catch (err) {
       driveErr(res, err);
     }
