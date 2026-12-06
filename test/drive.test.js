@@ -279,7 +279,7 @@ test('kampanja brändin nimellä: Drive-tiedot, kohdelinkki ja ladatut kuvat', {
   assert.ok(rendered.length > 0);
 });
 
-async function startServer(t, drive) {
+async function startServer(t, drive, trimImage = null) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kokoaja-srv-'));
   const store = new FileStore(dir);
   await store.init();
@@ -292,7 +292,7 @@ async function startServer(t, drive) {
       return { campaign: c, done: Promise.resolve(c) };
     },
   };
-  const app = createApp({ store, pipeline, drive, allowPrivate: true });
+  const app = createApp({ store, pipeline, drive, trimImage, allowPrivate: true });
   const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
   t.after(async () => {
     server.close();
@@ -409,7 +409,7 @@ test('rajapinta: logon tallennus ja haku brändin mukaan', async (t) => {
   const { drive } = await connectedDrive(t, g);
   const { req } = await startServer(t, drive);
   let r = await req('/api/drive/logo?target=' + encodeURIComponent('https://www.puuverstas.fi/'));
-  assert.deepEqual(await r.json(), { brand: 'Puuverstas', logo: null });
+  assert.deepEqual(await r.json(), { brand: 'Puuverstas', logo: null, logoOnDark: null });
   r = await req('/api/drive/logo?target=Puuverstas', { method: 'POST', headers: { 'content-type': 'image/png' }, body: Buffer.from('png') });
   assert.equal(r.status, 200, await r.clone().text());
   const saved = (await r.json()).logo;
@@ -420,4 +420,134 @@ test('rajapinta: logon tallennus ja haku brändin mukaan', async (t) => {
   assert.equal(r.status, 400);
   r = await req('/api/drive/logo?target=', { method: 'POST', headers: { 'content-type': 'image/png' }, body: Buffer.from('png') });
   assert.equal(r.status, 400);
+});
+
+test('logon tyhjä reunus rajataan: tallennettaessa ja vanhoissa latauksissa mainoksiin', { timeout: 60_000 }, async (t) => {
+  const { trimImage } = require('../lib/render');
+  const { withPage, closeBrowser } = require('../lib/browser');
+  t.after(() => closeBrowser());
+  // 400×400 läpinäkyvä kuva, jonka keskellä 100×40 logo (kuten neliöksi tallennettu logo)
+  const padded = await withPage((page) =>
+    page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 400;
+      c.height = 400;
+      const g = c.getContext('2d');
+      g.fillStyle = '#f0a000';
+      g.fillRect(150, 180, 100, 40);
+      return c.toDataURL('image/png');
+    })
+  );
+  const bytes = Buffer.from(padded.split(',')[1], 'base64');
+  const out = await trimImage(bytes, 'image/png');
+  assert.equal(out.contentType, 'image/png');
+  const size = (b) => [b.readUInt32BE(16), b.readUInt32BE(20)];
+  const [w, h] = size(out.data);
+  assert.ok(w >= 100 && w <= 106 && h >= 40 && h <= 46, `${w}×${h}`);
+  assert.equal(await trimImage(out.data, 'image/png'), null, 'tiukkaa logoa ei rajata uudelleen');
+  assert.equal(await trimImage(Buffer.from('<svg/>'), 'image/svg+xml'), null);
+
+  // Rajapinta tallentaa rajatun logon
+  const g = fakeGoogle();
+  const { drive } = await connectedDrive(t, g);
+  const { req } = await startServer(t, drive, trimImage);
+  const r = await req('/api/drive/logo?target=happyangler.fi', { method: 'POST', headers: { 'content-type': 'image/png' }, body: bytes });
+  assert.equal(r.status, 200, await r.clone().text());
+  const saved = (await r.json()).logo;
+  assert.equal(saved.name, 'Happyangler - logo.png');
+});
+
+test('kampanja rajaa vanhan, reunuksellisen logon mainoksiin', { timeout: 60_000 }, async (t) => {
+  const g = fakeGoogle();
+  const { drive, store } = await connectedDrive(t, g);
+  await drive.saveLogo('Puuverstas', 'image/png', Buffer.from('reunuksellinen'));
+  const ctxs = [];
+  const pipeline = createPipeline({
+    store,
+    claude: fakeClaude('https://puuverstas.example'),
+    dalton: { analyze: async () => ({ summary: 'ok', issues: [] }) },
+    collectProfile: async (url) => ({ url, title: 'Puuverstas', images: [{ src: 'https://puuverstas.example/a.jpg', alt: 'a' }], logo: null, brand: {}, text: 'Tammihuonekalut', headings: [], nav: [] }),
+    renderCreative: async (ad, format, ctx) => {
+      ctxs.push(ctx);
+      return Buffer.from('png');
+    },
+    renderEmail: async () => ({ desktop: Buffer.from('a'), mobile: Buffer.from('b') }),
+    trimImage: async () => ({ contentType: 'image/png', data: Buffer.from('rajattu') }),
+    drive,
+    collectBrandProfile,
+  });
+  const c = await approveAll(pipeline, pipeline.start({ url: 'https://www.puuverstas.example/', theme: '', goal: 'liikenne', channels: ['facebook'] }));
+  assert.equal(c.status, 'done', c.error);
+  assert.ok(ctxs.length);
+  for (const x of ctxs) assert.equal(x.logo, 'data:image/png;base64,' + Buffer.from('rajattu').toString('base64'));
+});
+
+test('valkoinen logo tummille taustoille: tallennus, haku ja käyttö mainoksissa', { timeout: 60_000 }, async (t) => {
+  const g = fakeGoogle();
+  const bf = brandFolder(g);
+  const { drive, store } = await connectedDrive(t, g);
+  const main = await drive.saveLogo('Puuverstas', 'image/png', Buffer.from('tumma'));
+  const white = await drive.saveLogo('Puuverstas', 'image/png', Buffer.from('valkoinen'), 'dark');
+  assert.equal(white.name, 'Logo (ladattu, tummalle taustalle).png');
+  assert.deepEqual(g.files.get(white.id).parents, [bf]);
+  assert.ok(!g.files.get(main.id).trashed, 'valkoinen versio ei korvaa päälogoa');
+  assert.equal((await drive.findLogo('Puuverstas')).id, main.id);
+  assert.equal((await drive.findLogo('Puuverstas', 'dark')).id, white.id);
+  const l = await drive.saveLogo('Happyangler', 'image/png', Buffer.from('v'), 'dark');
+  assert.equal(l.name, 'Happyangler - logo tummalle taustalle.png');
+  assert.equal(await drive.findLogo('Happyangler'), null);
+
+  const ctxs = [];
+  const pipeline = createPipeline({
+    store,
+    claude: fakeClaude('https://puuverstas.example'),
+    dalton: { analyze: async () => ({ summary: 'ok', issues: [] }) },
+    collectProfile: async (url) => ({ url, title: 'Puuverstas', images: [{ src: 'https://puuverstas.example/a.jpg', alt: 'a' }], logo: null, brand: {}, text: 'Tammihuonekalut', headings: [], nav: [] }),
+    renderCreative: async (ad, format, ctx) => {
+      ctxs.push(ctx);
+      return Buffer.from('png');
+    },
+    renderEmail: async () => ({ desktop: Buffer.from('a'), mobile: Buffer.from('b') }),
+    logoTone: async () => 'dark',
+    drive,
+    collectBrandProfile,
+  });
+  const c = await approveAll(pipeline, pipeline.start({ url: 'https://www.puuverstas.example/', theme: '', goal: 'liikenne', channels: ['facebook'] }));
+  assert.equal(c.status, 'done', c.error);
+  assert.equal(c.logoOnDark.id, white.id);
+  assert.equal(c.checks.logo.length, 2);
+  for (const x of ctxs) {
+    assert.equal(x.logoTone, 'dark');
+    assert.equal(x.logoOnDark, 'data:image/png;base64,' + Buffer.from('ladattu').toString('base64'));
+  }
+
+  const { req } = await startServer(t, drive);
+  let r = await req('/api/drive/logo?target=puuverstas.fi');
+  const j = await r.json();
+  assert.equal(j.logo.id, main.id);
+  assert.equal(j.logoOnDark.id, white.id);
+  r = await req('/api/drive/logo?target=Puuverstas&versio=tumma', { method: 'POST', headers: { 'content-type': 'image/png' }, body: Buffer.from('png') });
+  assert.equal((await r.json()).variant, 'dark');
+});
+
+test('logon sävy: tumma ja valkoinen logo tunnistetaan', { timeout: 60_000 }, async (t) => {
+  const { logoTone } = require('../lib/render');
+  const { withPage, closeBrowser } = require('../lib/browser');
+  t.after(() => closeBrowser());
+  const make = (color) =>
+    withPage((page) =>
+      page.evaluate((color) => {
+        const c = document.createElement('canvas');
+        c.width = 120;
+        c.height = 60;
+        const g = c.getContext('2d');
+        g.fillStyle = color;
+        g.fillRect(10, 10, 100, 40);
+        return c.toDataURL('image/png');
+      }, color)
+    );
+  const bytes = async (color) => Buffer.from((await make(color)).split(',')[1], 'base64');
+  assert.equal(await logoTone(await bytes('#25292a'), 'image/png'), 'dark');
+  assert.equal(await logoTone(await bytes('#ffffff'), 'image/png'), 'light');
+  assert.equal(await logoTone(await bytes('#f5a800'), 'image/png'), 'dark', 'oranssi tarvitsee vaalealla pohjalla toimivan paikan');
 });

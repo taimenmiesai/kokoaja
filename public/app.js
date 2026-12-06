@@ -139,25 +139,34 @@ async function showHome() {
   };
   syncFiles();
   // Logo: tallennetaan brändikansioon (tai Kokoaja/Logot) ja muistetaan saman brändin seuraavissa kampanjoissa.
+  // Kaksi versiota: logo vaaleille taustoille (tumma tai värillinen) ja valkoinen logo tummille taustoille.
   const LOGO_TYPES = ['image/png', 'image/svg+xml', 'image/jpeg', 'image/webp'];
-  const logoFile = h('input', { id: 'logo', name: 'logo', type: 'file', accept: LOGO_TYPES.join(','), disabled: !drive.connected });
-  const logoInfo = h('p', { class: 'hint' });
-  let savedLogo = null; // { brand, logo }
+  const logoField = (id, key, savedText) => {
+    const input = h('input', { id, name: id, type: 'file', accept: LOGO_TYPES.join(','), disabled: !drive.connected });
+    const info = h('p', { class: 'hint' });
+    return { input, info, key, savedText };
+  };
+  const logoMain = logoField('logo', 'logo', 'logoa');
+  const logoDark = logoField('logoDark', 'logoOnDark', 'valkoista logoa');
+  let savedLogo = null; // { brand, logo, logoOnDark }
   let logoTimer = null;
   const syncLogo = () => {
-    if (!drive.connected) {
-      logoInfo.replaceChildren(drive.configured ? h('span', {}, 'Logon lataus vaatii Google Drive -yhteyden. ', h('a', { href: '/oauth/google/start' }, 'Yhdistä Google Drive'), '.') : 'Logon lataus ei ole käytössä: palvelimelta puuttuu GOOGLE_CLIENT_ID tai GOOGLE_CLIENT_SECRET.');
-      return;
+    for (const f of [logoMain, logoDark]) {
+      if (!drive.connected) {
+        f.info.replaceChildren(drive.configured ? h('span', {}, 'Logon lataus vaatii Google Drive -yhteyden. ', h('a', { href: '/oauth/google/start' }, 'Yhdistä Google Drive'), '.') : 'Logon lataus ei ole käytössä: palvelimelta puuttuu GOOGLE_CLIENT_ID tai GOOGLE_CLIENT_SECRET.');
+        continue;
+      }
+      const file = f.input.files && f.input.files[0];
+      const saved = savedLogo && savedLogo[f.key];
+      const parts = [];
+      if (file) {
+        parts.push('Tallennetaan Driveen brändin kansioon, ja sitä käytetään myös brändin seuraavissa kampanjoissa.');
+        if (file.type === 'image/jpeg') parts.push(h('b', {}, ' JPG-kuvassa ei ole läpinäkyvyyttä, joten logon tausta näkyy mainoksissa.'));
+      } else if (saved) {
+        parts.push(h('span', { class: 'saved-logo' + (f === logoDark ? ' on-dark' : '') }, h('img', { src: saved.url, alt: 'Tallennettu logo', class: 'profile-logo' })), ` Käytetään brändin ${savedLogo.brand} tallennettua ${f.savedText} (${saved.folder}). Lataa uusi, jos haluat vaihtaa sen.`);
+      }
+      f.info.replaceChildren(...parts);
     }
-    const f = logoFile.files && logoFile.files[0];
-    const parts = [];
-    if (f) {
-      parts.push('Logo tallennetaan Driveen brändin kansioon, ja sitä käytetään myös brändin seuraavissa kampanjoissa.');
-      if (f.type === 'image/jpeg') parts.push(h('b', {}, ' JPG-kuvassa ei ole läpinäkyvyyttä, joten logon tausta näkyy mainoksissa.'));
-    } else if (savedLogo && savedLogo.logo) {
-      parts.push(h('span', { class: 'saved-logo' }, h('img', { src: savedLogo.logo.url, alt: 'Tallennettu logo', class: 'profile-logo' })), ` Käytetään brändin ${savedLogo.brand} tallennettua logoa (${savedLogo.logo.folder}). Lataa uusi, jos haluat vaihtaa sen.`);
-    }
-    logoInfo.replaceChildren(...parts);
   };
   const lookupLogo = () => {
     clearTimeout(logoTimer);
@@ -261,7 +270,8 @@ async function showHome() {
       bank,
       h('p', { class: 'hint' }, 'Jos annat kansion, mainosten kuvat haetaan siitä eikä sivustolta. Kuvat valitaan teeman mukaan alikansioiden ja tiedostojen nimistä. Kansio pitää jakaa "Kaikki, joilla on linkki" -oikeudella.')
     ),
-    h('div', {}, h('label', { for: 'logo' }, 'Lataa logo ', h('span', { class: 'hint' }, '(valinnainen)')), logoFile, h('p', { class: 'hint' }, 'Suositeltu muoto: läpinäkyvä PNG (ei taustaa).'), logoInfo),
+    h('div', {}, h('label', { for: 'logo' }, 'Lataa logo vaalealle taustalle ', h('span', { class: 'hint' }, '(valinnainen, tumma tai värillinen logo)')), logoMain.input, h('p', { class: 'hint' }, 'Suositeltu muoto: läpinäkyvä PNG (ei taustaa).'), logoMain.info),
+    h('div', {}, h('label', { for: 'logoDark' }, 'Lataa logo tummalle taustalle ', h('span', { class: 'hint' }, '(valinnainen, valkoinen logo)')), logoDark.input, h('p', { class: 'hint' }, 'Suositeltu muoto: läpinäkyvä PNG (ei taustaa). Käytetään tummilla pinnoilla; ilman sitä logon taakse tulee tarvittaessa vaalea laatta.'), logoDark.info),
     h('div', {}, h('label', { for: 'uploads' }, 'Lataa kuvia ', h('span', { class: 'hint' }, '(valinnainen, enintään 15 kuvaa, 20 Mt/kuva)')), files, filesInfo),
     h(
       'div',
@@ -299,7 +309,7 @@ async function showHome() {
     h('div', { class: 'actions' }, btn)
   );
   url.addEventListener('input', () => ((err.hidden = true), syncFiles(), lookupLogo()));
-  logoFile.addEventListener('change', () => ((err.hidden = true), syncLogo()));
+  for (const f of [logoMain, logoDark]) f.input.addEventListener('change', () => ((err.hidden = true), syncLogo()));
   theme.addEventListener('input', syncFiles);
   files.addEventListener('change', () => ((err.hidden = true), syncFiles()));
   landing.addEventListener('input', () => (err.hidden = true));
@@ -325,28 +335,28 @@ async function showHome() {
       err.hidden = false;
       return;
     }
-    const logo = logoFile.files && logoFile.files[0];
-    if (logo && !LOGO_TYPES.includes(logo.type)) {
-      err.textContent = 'Logon pitää olla PNG, SVG, JPG tai WebP. Suositus: läpinäkyvä PNG.';
-      err.hidden = false;
-      return;
-    }
-    if (logo && logo.size > 20 * 1024 * 1024) {
-      err.textContent = 'Logo on liian suuri (enintään 20 Mt).';
-      err.hidden = false;
-      return;
+    const logos = [[logoMain, ''], [logoDark, 'tumma']].map(([f, versio]) => [f, versio, f.input.files && f.input.files[0]]).filter(([, , file]) => file);
+    for (const [, , file] of logos) {
+      if (!LOGO_TYPES.includes(file.type)) {
+        err.textContent = 'Logon pitää olla PNG, SVG, JPG tai WebP. Suositus: läpinäkyvä PNG.';
+        err.hidden = false;
+        return;
+      }
+      if (file.size > 20 * 1024 * 1024) {
+        err.textContent = 'Logo on liian suuri (enintään 20 Mt).';
+        err.hidden = false;
+        return;
+      }
     }
     btn.disabled = true;
     btn.textContent = 'Käynnistetään…';
     try {
-      if (logo) {
+      for (const [f, versio, file] of logos) {
         btn.textContent = 'Tallennetaan logo…';
-        const r = await fetch('/api/drive/logo?target=' + encodeURIComponent(url.value.trim()), { method: 'POST', headers: { 'content-type': logo.type }, body: logo });
+        const r = await fetch('/api/drive/logo?target=' + encodeURIComponent(url.value.trim()) + (versio ? '&versio=' + versio : ''), { method: 'POST', headers: { 'content-type': file.type }, body: file });
         if (r.status === 401) location.href = '/kirjaudu';
         if (!r.ok) throw new Error(`Logo: ${((await r.json().catch(() => null)) || {}).error || 'lataus epäonnistui'}`);
-        savedLogo = await r.json();
-        logoFile.value = '';
-        syncLogo();
+        f.input.value = '';
       }
       const payload = { url: url.value, landingUrl: landing.value.trim(), theme: theme.value, goal: goal.value, channels, start: start.value, end: end.value, imageBank: bank.value.trim() };
       if (chosen.length) {

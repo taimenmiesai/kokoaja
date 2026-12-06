@@ -158,3 +158,4 @@ ul.plain li { margin: 2px 0; overflow-wrap: anywhere; }
 .profile-images input[type=checkbox] { width: auto; margin: 0 4px 0 0; vertical-align: middle; }
 .error:empty { display: none; }
 .saved-logo img { vertical-align: middle; max-height: 40px; background: repeating-conic-gradient(#eee 0% 25%, #fff 0% 50%) 50% / 12px 12px; border-radius: 4px; }
+.saved-logo.on-dark img { background: #222; }
