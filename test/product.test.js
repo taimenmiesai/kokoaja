@@ -124,7 +124,9 @@ test('tuotepohja: hinnat, alennusmerkki, tähdet, taustakuva ja Tarjous-väri', 
     assert.match(html, /<s class="pr-old"[^>]*>199/, f);
     assert.match(html, /Kela &lt;b&gt;/, `${f}: nimi suojattu`);
     assert.match(full, /--offer:#0055AA/, f);
-    if (f !== 'banner_320x50') assert.match(html, /−59&nbsp;%/, f);
+    // Alennusprosentin tilalla kaupan säästömerkki (käyttäjä 12.12.).
+    assert.doesNotMatch(html, /−59&nbsp;%/, f);
+    if (!['banner_728x90', 'banner_320x50'].includes(f)) assert.match(html, /SÄÄSTÄ 119,40&nbsp;€!|SÄÄSTÄ 119,40 €!/, f);
     if (!['banner_728x90', 'banner_320x50'].includes(f)) assert.match(html, /pr-stars/, `${f}: tähdet`);
     assert.match(html, /class="pr-bg"/, f);
   }
