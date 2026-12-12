@@ -7,7 +7,7 @@ const { createStore, hasVideos } = require('./lib/store');
 const { createDalton } = require('./lib/dalton');
 const { createClaude } = require('./lib/claude');
 const { createQueueClaude } = require('./lib/queue');
-const { createPipeline } = require('./lib/pipeline');
+const { createPipeline, brandNames } = require('./lib/pipeline');
 const { createRoutine } = require('./lib/routine');
 const { GOALS } = require('./lib/agents');
 const { createAuth } = require('./lib/auth');
@@ -311,7 +311,11 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
         driveError = err.message;
       }
     }
-    for (const c of await store.list(500)) if (c.brand) add(c.brand, 'campaign');
+    // Kampanjoiden brändit; osoitteella tehdyistä sivuston nimellä (sama nimi, jolla asetukset haetaan).
+    for (const c of await store.list(500)) {
+      const n = brandNames(c)[0];
+      if (n) add(n, 'campaign');
+    }
     const brands = [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'fi'));
     for (const b of brands) {
       const saved = await store.getSetting(BS.settingKey(b.name));

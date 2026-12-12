@@ -205,13 +205,16 @@ test('kampanjan arkistointi, palautus ja poisto; videollista ja keskeneräistä 
   assert.deepEqual((await list()).map((c) => c.id).sort(), ['kaynn001', 'pysa0001', 'video001']);
 });
 
-test('brändilista yhdistää Driven brändikansiot ja aiempien kampanjoiden brändit', async (t) => {
+test('brändilista yhdistää Driven brändikansiot ja aiempien kampanjoiden brändit (myös osoitteella tehdyt)', async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kokoaja-brandit-'));
   const store = new FileStore(dir);
   await store.init();
   const now = new Date().toISOString();
   await store.save({ id: 'brandi01', url: '', brand: 'Uittokalusto', status: 'done', createdAt: now, updatedAt: now, steps: {} });
   await store.save({ id: 'brandi02', url: '', brand: 'Happy Angler', status: 'done', createdAt: now, updatedAt: now, steps: {} });
+  // Osoitteella tehdyt kampanjat: brändi sivuston nimestä tai osoitteesta.
+  await store.save({ id: 'brandi03', url: 'https://www.happyangler.fi/products/kela', kind: 'tuote', profile: { siteName: 'Happy Angler | Kalastustarvikkeet' }, status: 'done', createdAt: now, updatedAt: now, steps: {} });
+  await store.save({ id: 'brandi04', url: 'https://www.westin.fi/', status: 'done', createdAt: now, updatedAt: now, steps: {} });
   const drive = { status: async () => ({ connected: true }), listBrands: async () => [{ id: 'f1', name: 'Uittokalusto Oy' }, { id: 'f2', name: 'Ahven Ab' }] };
   const app = createApp({ store, pipeline: { start: async () => ({}) }, drive, allowPrivate: true });
   const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
@@ -220,7 +223,7 @@ test('brändilista yhdistää Driven brändikansiot ja aiempien kampanjoiden br�
     await fs.rm(dir, { recursive: true, force: true });
   });
   const { brands } = await (await fetch(`http://127.0.0.1:${server.address().port}/api/brands`)).json();
-  assert.deepEqual(brands.map((b) => [b.name, b.drive, b.campaigns]), [['Ahven Ab', true, 0], ['Happy Angler', false, 1], ['Uittokalusto Oy', true, 1]]);
+  assert.deepEqual(brands.map((b) => [b.name, b.drive, b.campaigns]), [['Ahven Ab', true, 0], ['Happy Angler', false, 2], ['Uittokalusto Oy', true, 1], ['Westin', false, 1]]);
 });
 
 test('tuotemainos: osoite pakollinen, brändi välitetään ja taustakuvan lataus tarkistusvaiheessa', async (t) => {
