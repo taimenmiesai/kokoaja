@@ -828,6 +828,8 @@ function viewProductSummary(c) {
           h('dd', {}, h('a', { href: p.url || c.url, target: '_blank', rel: 'noopener noreferrer' }, p.url || c.url)),
           p.brand ? [h('dt', {}, 'Valmistaja'), h('dd', {}, p.brand)] : null,
           p.customText ? [h('dt', {}, 'Oma teksti kuvassa'), h('dd', {}, p.customText)] : null,
+          (p.labels || []).length && p.showLabels !== false ? [h('dt', {}, 'Kaupan merkit'), h('dd', {}, `${p.labels.join(', ')} (${p.labelPos === 'tiedot' ? 'tietolaatikossa' : 'tuotekuvan kulmassa'})`)] : null,
+          !p.customText && p.quoteId ? [h('dt', {}, 'Lainaus'), h('dd', {}, ((q) => (q ? `”${q.quote}” – ${q.name}` : ''))((p.quotes || []).find((q) => q.id === p.quoteId)))] : null,
           h('dt', {}, 'Taustakuva'),
           h('dd', {}, p.background ? (p.background.startsWith('asset:') ? 'ladattu kuva' : 'valittu kuva') : 'ei (brändin taustaväri)'),
           h('dt', {}, 'Lähde'),
@@ -853,6 +855,12 @@ function reviewProduct(c) {
   const old = h('input', { id: 'p-old', value: p.oldPrice ? dec(p.oldPrice) : '', inputmode: 'decimal', placeholder: 'tyhjä = ei alennusta' });
   const custom = h('input', { id: 'p-text', value: p.customText || '', maxlength: '80', placeholder: 'esim. Joulun kovin kelatarjous' });
   const showRating = h('input', { type: 'checkbox', id: 'p-stars', checked: p.rating ? p.showRating !== false : false, disabled: !p.rating });
+  const labels = p.labels || [];
+  const showLabels = h('input', { type: 'checkbox', id: 'p-labels', checked: labels.length ? p.showLabels !== false : false, disabled: !labels.length });
+  const labelPos = h('select', { id: 'p-labelpos' }, h('option', { value: 'kuva', selected: p.labelPos !== 'tiedot' }, 'Tuotekuvan kulmassa (kuten kaupan tuotekortissa)'), h('option', { value: 'tiedot', selected: p.labelPos === 'tiedot' }, 'Tietolaatikossa'));
+  const quotes = p.quotes || [];
+  const quoteSel = h('select', { id: 'p-quote', disabled: !quotes.length }, h('option', { value: '' }, quotes.length ? 'Ei lainausta' : 'Sivulta ei löytynyt lainattavia 4–5 ★ arvosteluja'), ...quotes.map((q) => h('option', { value: q.id, selected: q.id === p.quoteId }, `”${q.quote}” – ${q.name} (${q.score} ★)${q.critique ? ' · sisältää varauksia' : ''}`)));
+  const cutout = h('input', { type: 'checkbox', id: 'p-cutout', checked: p.cutout !== false });
   const preview = h('p', { class: 'product-prices' });
   const syncPreview = () => {
     const now = parseNum(price.value);
@@ -959,7 +967,7 @@ function reviewProduct(c) {
   });
 
   ok.onclick = () =>
-    sendReview(c, { step: 'tuote', action: 'hyvaksy', product: { name: name.value, price: price.value, oldPrice: old.value, customText: custom.value, image, background, showRating: showRating.checked } }, buttons, err);
+    sendReview(c, { step: 'tuote', action: 'hyvaksy', product: { name: name.value, price: price.value, oldPrice: old.value, customText: custom.value, image, background, showRating: showRating.checked, showLabels: showLabels.checked, labelPos: labelPos.value, quoteId: quoteSel.value, cutout: cutout.checked } }, buttons, err);
   no.onclick = () => {
     if (no.dataset.sure) return sendReview(c, { step: 'tuote', action: 'hylkaa' }, buttons, err);
     no.dataset.sure = '1';
@@ -985,12 +993,16 @@ function reviewProduct(c) {
       preview,
       historyInfo,
       h('div', {}, h('label', { for: 'p-text' }, 'Oma teksti kuvaan ', h('span', { class: 'hint' }, '(valinnainen, enintään 80 merkkiä)')), custom, h('p', { class: 'hint' }, 'Korvaa agentin kirjoittaman tukilauseen kuvissa. Pienimmissä bannereissa tukilausetta ei näytetä.')),
-      h('label', { class: 'check', for: 'p-stars' }, showRating, p.rating ? ` Näytä arvostelutähdet: ${starsText(p.rating)}` : ' Arvostelutähtiä ei löytynyt sivulta')
+      h('label', { class: 'check', for: 'p-stars' }, showRating, p.rating ? ` Näytä arvostelutähdet: ${starsText(p.rating)}` : ' Arvostelutähtiä ei löytynyt sivulta'),
+      h('div', {}, h('label', { for: 'p-quote' }, 'Lainaus tuotearviosta ', h('span', { class: 'hint' }, '(sanatarkka, näytetään nimimerkillä)')), quoteSel, h('p', { class: 'hint' }, 'Näytetään tukilauseen paikalla. Oma teksti korvaa lainauksen.')),
+      h('label', { class: 'check', for: 'p-labels' }, showLabels, labels.length ? ` Näytä kaupan merkit: ${labels.join(', ')}` : ' Kaupan merkkejä (esim. Bestseller!) ei löytynyt tuotteen tageista'),
+      h('div', {}, h('label', { for: 'p-labelpos' }, 'Merkkien paikka'), labelPos, h('p', { class: 'hint' }, 'Alennetussa tuotteessa mukana on myös SÄÄSTÄ X €! -merkki.')),
+      h('label', { class: 'check', for: 'p-cutout' }, cutout, ' Poista tuotekuvan valkoinen tausta (syväys)')
     ),
     h('h2', {}, 'Tuotekuva'),
     productImgs.length ? imgGrid : h('p', { class: 'note' }, 'Kuvia ei löytynyt. Mainoksiin tulee brändin väripinta.'),
     h('h2', {}, 'Taustakuva'),
-    h('div', { class: 'card stack' }, h('div', {}, h('label', { for: 'p-bgfile' }, 'Lataa taustakuva omalta koneelta'), bgFile, bgInfo), h('p', { class: 'hint' }, 'Taustakuvan päällä tuote on valkoisella kortilla, koska tuotekuvan taustaa ei poisteta.')),
+    h('div', { class: 'card stack' }, h('div', {}, h('label', { for: 'p-bgfile' }, 'Lataa taustakuva omalta koneelta'), bgFile, bgInfo), h('p', { class: 'hint' }, 'Syvätty tuote asettuu suoraan taustakuvan päälle. Ilman syväystä tuote on valkoisella kortilla.')),
     bgGrid
   );
 }

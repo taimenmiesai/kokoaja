@@ -489,7 +489,8 @@ async function main() {
     publicUrl,
     store,
   });
-  const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, trimImage, logoTone, allowPrivate: ALLOW_PRIVATE, drive, collectBrandProfile });
+  const { cutoutImage } = require('./lib/cutout');
+  const pipeline = createPipeline({ store, claude, dalton, collectProfile, renderCreative, renderEmail, trimImage, logoTone, cutoutImage, allowPrivate: ALLOW_PRIVATE, drive, collectBrandProfile });
   const routine = claude.mode === 'queue' ? createRoutine() : null;
   const auth = createAuth(process.env.SITE_PASSWORD);
   const app = createApp({ store, pipeline, routine, drive, trimImage, auth, info: { claude, dalton } });

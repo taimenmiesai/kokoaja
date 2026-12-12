@@ -197,12 +197,14 @@ async function showBrandEdit(name) {
   // ---------- fontit ----------
   const fontH = h('input', { id: 'fontH', type: 'text', value: (saved.fonts || {}).heading || (def && def.font) || '', maxlength: 60, placeholder: 'esim. Montserrat' });
   const fontB = h('input', { id: 'fontB', type: 'text', value: (saved.fonts || {}).body || (def && def.font) || '', maxlength: 60, placeholder: 'esim. Inter' });
+  const radius = h('input', { id: 'btnRadius', type: 'number', min: '0', max: '40', step: '1', value: Number.isFinite(saved.buttonRadius) ? String(saved.buttonRadius) : '', placeholder: 'tyhjä = pyöreä' });
   const fontsCard = h(
     'section',
     { class: 'card stack' },
-    h('h2', { style: 'margin-top:0' }, 'Fontit'),
+    h('h2', { style: 'margin-top:0' }, 'Fontit ja painike'),
     h('div', { class: 'grid' }, h('div', {}, h('label', { for: 'fontH' }, 'Otsikot'), fontH), h('div', {}, h('label', { for: 'fontB' }, 'Leipäteksti'), fontB)),
-    h('p', { class: 'hint' }, `Google Fontsin nimi sellaisenaan. Jos fonttia ei löydy, käytetään Helveticaa tai Arialia.${def && def.font ? ` Drivessa: ${def.font}.` : ''}`)
+    h('p', { class: 'hint' }, `Google Fontsin nimi sellaisenaan. Jos fonttia ei löydy, käytetään Helveticaa tai Arialia.${def && def.font ? ` Drivessa: ${def.font}.` : ''}`),
+    h('div', {}, h('label', { for: 'btnRadius' }, 'Painikkeen pyöristys (px)'), radius, h('p', { class: 'hint' }, 'Bannerien Osta nyt -painike. Esim. 4 = lähes kulmikas, tyhjä = pyöreä.'))
   );
 
   // ---------- logot ----------
@@ -255,6 +257,7 @@ async function showBrandEdit(name) {
       ctas: lines(ctas.value),
       landingPages: pages.values().filter((x) => x.url || x.name),
       fonts,
+      buttonRadius: radius.value.trim(),
     };
   };
   const form = h(
