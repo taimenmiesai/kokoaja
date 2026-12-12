@@ -144,3 +144,11 @@ test('rajapinta: brändin määritysten luku ja tallennus', async (t) => {
   await fetch(`${base}/api/brand-settings?name=${q}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(await store.getSetting(BS.settingKey('Uittokalusto Oy')), null);
 });
+
+test('osoitteella tehty kampanja löytää asetukset sivuston nimellä', () => {
+  const { brandNames } = require('../lib/pipeline');
+  assert.deepEqual(brandNames({ url: 'https://www.happyangler.fi/products/x' }, { siteName: 'Happy Angler | Kalastus' }), ['Happy Angler', 'Happyangler']);
+  assert.deepEqual(brandNames({ url: 'https://www.happyangler.fi/', siteName: 'Happy Angler' }), ['Happy Angler', 'Happyangler']);
+  assert.deepEqual(brandNames({ url: 'https://kauppa.example/', brandKey: 'Oma Brändi' }, { siteName: 'Muu' }), ['Oma Brändi']);
+  assert.deepEqual(brandNames({ url: 'https://westin.fi/' }), ['Westin']);
+});
