@@ -154,7 +154,11 @@ test('tuotemainos syntyy tuotesivulta: haku, tarkistus, yksi mainos ja tuotekuva
   const store = new FileStore(dir);
   await store.init();
   const claude = fakeClaude(origin);
-  const pipeline = createPipeline({ store, claude, collectProfile, renderCreative, renderEmail, allowPrivate: true });
+  // Syväys korvataan testissä: palautetaan pieni PNG ja sen mitat.
+  const cutCalls = [];
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const cutoutImage = async (data, type) => (cutCalls.push(type), { contentType: 'image/png', data: PNG, width: 300, height: 600 });
+  const pipeline = createPipeline({ store, claude, collectProfile, renderCreative, renderEmail, cutoutImage, allowPrivate: true });
   const productUrl = origin + '/tuote.html';
   const started = pipeline.start({ kind: 'tuote', url: productUrl, channels: ['facebook', 'instagram', 'google_display', 'uutiskirje'], sizes: ['instagram', 'story', 'banner_300x250'], goal: 'liikenne' });
   let c = await (await started).done;
@@ -172,6 +176,8 @@ test('tuotemainos syntyy tuotesivulta: haku, tarkistus, yksi mainos ja tuotekuva
   assert.equal(p.reviews[0].title, 'Loistava kela');
   assert.deepEqual([p.reviews[0].score, p.reviews[0].body, p.reviews[0].lang, p.reviews[0].date, p.reviews[0].verified], [5, 'Pyörii kevyesti ja jarru toimii hyvin.', 'fi', '2026-11-02 10:00:00 UTC', true]);
   assert.equal(c.title, 'Westin W4 50 hyrräkela');
+  assert.equal(p.quotes[0].quote, 'Pyörii kevyesti ja jarru toimii hyvin.');
+  assert.equal(p.quoteId, p.quotes[0].id, 'paras lainaus oletuksena');
 
   // Virheellinen hinta hylätään heti, sitten hyväksytään korjattuna.
   const bad = await pipeline.review(c.id, { step: 'tuote', action: 'hyvaksy', product: { price: 'x' } });
@@ -193,7 +199,10 @@ test('tuotemainos syntyy tuotesivulta: haku, tarkistus, yksi mainos ja tuotekuva
   const ad = c.meta.ads[0];
   assert.equal(ad.product.name, 'Westin W4 50');
   assert.equal(ad.sub, 'Kevyt ja kestävä', 'oma teksti korvaa tukilauseen');
-  assert.match(ad.imageUrl, /kuva1\.svg$/);
+  assert.equal(ad.imageUrl, `asset:${c.id}/tuote-syvatty.png`, 'syvätty tuotekuva');
+  assert.deepEqual([ad.cutout, ad.imageRatio, ad.labelPos], [true, 0.5, 'kuva']);
+  assert.equal(cutCalls.length, 1, 'syväys kerran');
+  assert.equal(ad.quote, undefined, 'oma teksti korvaa lainauksen');
   assert.match(ad.bgUrl, /kuva2\.svg$/);
   assert.ok(ad.landingUrl.startsWith(productUrl));
   assert.equal(c.google.display.ads.length, 1);
@@ -237,4 +246,20 @@ test('vertailuhinnan tarkistus hintahistoriasta', () => {
   assert.equal(row({ oldPrice: 7.99, discountPct: 59 }).status, 'warn');
   assert.match(row({ oldPrice: 7.99, discountPct: 59 }).note, /ei löytynyt hintahistoriaa/);
   assert.equal(row({ oldPrice: null }), undefined);
+});
+
+test('kaupan merkit tageista, tarkistusvaiheen valinnat ja brändin tähti- ja painikeasetukset', () => {
+  assert.deepEqual(P.labelsFromTags(['label_fi_Arvostelumenestys!', 'label_en_Bestseller!', 'label_Bestseller!', 'kela']), ['Bestseller!', 'Arvostelumenestys!']);
+  assert.deepEqual(P.labelsFromTags(undefined), []);
+  const base = { name: 'Kela', price: 10, quotes: [{ id: 'r1', quote: 'Hyvä', name: 'Sami S.' }] };
+  const e = P.applyEdits(base, { labelPos: 'tiedot', showLabels: false, quoteId: 'r1', cutout: false });
+  assert.deepEqual([e.labelPos, e.showLabels, e.quoteId, e.cutout], ['tiedot', false, 'r1', false]);
+  assert.equal(P.applyEdits(base, { quoteId: 'muu', labelPos: 'x' }).quoteId, '');
+  assert.equal(P.applyEdits(base, { labelPos: 'x' }).labelPos, 'kuva');
+  const { settings, errors } = BS.sanitize({ extraColors: [{ hex: '#FBBD08', role: 'stars' }, { hex: '#FF580D', role: 'label' }], buttonRadius: '4' });
+  assert.deepEqual(errors, []);
+  const b = BS.applyToBrand({ dark: '#111111' }, settings);
+  assert.deepEqual([b.stars, b.label, b.onLabel, b.radius], ['#FBBD08', '#FF580D', '#FFFFFF', '4px']);
+  assert.ok(BS.sanitize({ buttonRadius: '99' }).errors.length);
+  assert.equal(BS.isEmpty({ buttonRadius: 0 }), false);
 });
