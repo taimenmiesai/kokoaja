@@ -793,26 +793,11 @@ async function showSettings() {
         : [h('p', {}, 'Ei yhdistetty. Drive tarvitaan brändin nimellä tehtäviin kampanjoihin, logoihin ja kuvien lataukseen.'), h('div', { class: 'actions' }, h('a', { class: 'button primary', href: '/oauth/google/start' }, 'Yhdistä Google Drive'))]
   );
   const brandsCard = h('section', { class: 'card stack' }, h('h2', { style: 'margin-top:0' }, 'Brändit'), h('p', { class: 'meta' }, 'Ladataan…'));
-  const agents = h(
-    'section',
-    { class: 'card stack' },
-    h('h2', { style: 'margin-top:0' }, 'Agentit'),
-    h(
-      'dl',
-      { class: 'kv' },
-      [
-        ['Zuckerberg', 'Facebook, Instagram ja Meta'],
-        ['Larry', 'Google-haku ja Display'],
-        ['Stefu', 'Uutiskirje: Custobar ja Brevo'],
-        ['John Dalton', config.dalton ? 'Sivutarkastaja' : 'Sivutarkastaja (ei käytössä: DALTON_URL puuttuu)'],
-      ].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])
-    ),
-    h('p', { class: 'meta' }, config.claudeMode === 'queue' ? 'Tekstit kirjoittaa Claude-ajo, joka käynnistyy uuden kampanjan luonnista.' : 'Tekstit kirjoitetaan Clauden rajapinnalla.')
-  );
+  // Agentit-osio piilotettu (käyttäjä 13.12.: tarpeeton).
   const account = config.login
     ? h('section', { class: 'card stack' }, h('h2', { style: 'margin-top:0' }, 'Kirjautuminen'), h('p', { class: 'meta' }, 'Kirjautuminen on voimassa 30 päivää tässä selaimessa. Salasanan vaihto (SITE_PASSWORD Renderissä) kirjaa kaikki selaimet ulos.'))
     : h('section', { class: 'card stack' }, h('h2', { style: 'margin-top:0' }, 'Kirjautuminen'), h('p', { class: 'note' }, 'Sivustolla ei ole salasanaa (SITE_PASSWORD puuttuu), joten se on avoin kaikille, jotka tietävät osoitteen.'));
-  app.append(h('div', { class: 'stack' }, driveCard, brandsCard, agents, account));
+  app.append(h('div', { class: 'stack' }, driveCard, brandsCard, account));
   try {
     const { brands, driveError } = await api('/api/brands');
     brandsCard.lastChild.remove();
