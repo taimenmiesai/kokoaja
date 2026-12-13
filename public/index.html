@@ -8,28 +8,34 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header class="top">
-  <div class="topin">
-    <a href="#/" class="logo"><span class="dot"></span>Kokoaja</a>
-    <button type="button" class="navtoggle" aria-expanded="false" aria-controls="navlist"><span aria-hidden="true">☰</span> Valikko</button>
+<div class="shell">
+<aside class="side" aria-label="Sivupalkki">
+  <div class="side-top">
+    <a href="#/" class="logo"><span class="logomark" aria-hidden="true">K</span>Kokoaja</a>
+    <button type="button" class="navtoggle" aria-expanded="false" aria-controls="sidenav"><span aria-hidden="true">☰</span><span class="sr">Valikko</span></button>
+  </div>
+  <div class="sidenav" id="sidenav">
+    <a href="#/" class="newbtn" data-nav="uusi"><span aria-hidden="true">+</span> Uusi kampanja</a>
     <nav class="mainnav" aria-label="Päävalikko">
       <ul id="navlist">
-        <li><a href="#/" data-nav="uusi">Uusi kampanja</a></li>
-        <li class="has-sub">
-          <button type="button" class="subtoggle" data-nav="kampanjat" aria-expanded="false" aria-controls="sub-brands">Kampanjat <span aria-hidden="true">▾</span></button>
-          <ul class="sub" id="sub-brands">
-            <li><a href="#/kampanjat">Kaikki kampanjat</a></li>
-            <li><a href="#/kampanjat?arkisto=1">Arkistoidut</a></li>
-          </ul>
-        </li>
-        <li><a href="#/kalenteri" data-nav="kalenteri">Kalenteri</a></li>
-        <li><a href="#/asetukset" data-nav="asetukset">Asetukset</a></li>
-        <li class="logout-item" hidden><button type="button" id="logout" class="navbtn">Kirjaudu ulos</button></li>
+        <li><a href="#/kampanjat" data-nav="kampanjat"><span class="ni" aria-hidden="true">▤</span>Kampanjat</a></li>
+        <li><a href="#/kalenteri" data-nav="kalenteri"><span class="ni" aria-hidden="true">▦</span>Kalenteri</a></li>
+        <li><a href="#/asetukset" data-nav="asetukset"><span class="ni" aria-hidden="true">⚙</span>Asetukset</a></li>
+      </ul>
+      <p class="side-sec">Brändit</p>
+      <ul id="sub-brands" class="brandnav">
+        <li class="arch"><a href="#/kampanjat?arkisto=1">Arkistoidut</a></li>
       </ul>
     </nav>
+    <div class="side-foot">
+      <p class="side-sec">Agentit</p>
+      <p class="agents">Zuckerberg · Larry · Stefu · Dalton</p>
+      <p class="logout-item" hidden><button type="button" id="logout" class="navbtn">Kirjaudu ulos</button></p>
+    </div>
   </div>
-</header>
+</aside>
 <main id="app" aria-live="polite"></main>
+</div>
 <script src="/views.js"></script>
 <script src="/brand.js"></script>
 <script src="/app.js"></script>
