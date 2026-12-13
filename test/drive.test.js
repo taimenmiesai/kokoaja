@@ -70,8 +70,9 @@ function fakeGoogle() {
     if (u.pathname === '/upload/drive/v3/files') {
       const body = Buffer.from(opts.body).toString('latin1');
       const meta = JSON.parse(body.match(/\r\n\r\n(\{.*?\})\r\n/)[1]);
-      const type = body.match(/--\w+\r\nContent-Type: (image\/[\w+.-]+)\r\n\r\n/)[1];
-      const id = add({ ...meta, mimeType: type, data: Buffer.from('ladattu') });
+      const type = body.match(/--\w+\r\nContent-Type: ([\w+.-]+\/[\w+.-]+)\r\n\r\n/)[1];
+      const content = body.split(`Content-Type: ${type}\r\n\r\n`)[1].replace(/\r\n--\w+--$/, '');
+      const id = add({ ...meta, mimeType: meta.mimeType || type, data: Buffer.from('ladattu'), content: Buffer.from(content, 'latin1').toString('utf8') });
       return json({ id, name: meta.name });
     }
     let m;
@@ -300,7 +301,7 @@ async function startServer(t, drive, trimImage = null) {
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   const req = (p, init = {}) => fetch(base + p, { redirect: 'manual', ...init, headers: { 'content-type': 'application/json', ...(init.headers || {}) } });
-  return { req, started };
+  return { req, started, store };
 }
 
 test('rajapinta: Drive-yhteys, kansio, lataus, kuvat ja brändikampanja', async (t) => {
@@ -550,4 +551,70 @@ test('logon sävy: tumma ja valkoinen logo tunnistetaan', { timeout: 60_000 }, a
   assert.equal(await logoTone(await bytes('#25292a'), 'image/png'), 'dark');
   assert.equal(await logoTone(await bytes('#ffffff'), 'image/png'), 'light');
   assert.equal(await logoTone(await bytes('#f5a800'), 'image/png'), 'dark', 'oranssi tarvitsee vaalealla pohjalla toimivan paikan');
+});
+
+test('Tallenna Driveen: koko paketti alikansioihin, tekstit dokumentiksi, uusi tallennus korvaa', async (t) => {
+  const g = fakeGoogle();
+  const { drive } = await connectedDrive(t, g);
+  const { req, store } = await startServer(t, drive);
+  const c = {
+    id: 'paketti01',
+    url: 'https://www.puuverstas.fi/',
+    theme: 'Joulu',
+    status: 'done',
+    createdAt: '2026-12-01T08:00:00.000Z',
+    steps: {},
+    strategy: { brandName: 'Puuverstas', coreMessage: 'Tammea <joulupöytään>', offering: 'Pöydät', focusKeyword: 'tammipöytä', tone: 'Lämmin', angles: [{ name: 'Laatu', message: 'Kestää' }] },
+    meta: { ads: [{ id: 'meta-1', headline: 'Tammipöytä', facebook: { primaryText: 'Teksti', headline: 'Otsikko', cta: 'SHOP_NOW' }, instagram: { caption: 'Kuvateksti', hashtags: ['puu'] }, links: { facebook: 'https://x.test' }, assets: { facebook: 'meta-1-facebook.png', story: 'meta-1-story.png' } }] },
+    google: {
+      search: { adGroups: [{ id: 'haku-1', name: 'Pöydät', headlines: ['H1', 'H2'], descriptions: ['D1'], keywords: [{ text: 'tammipöytä', match: 'PHRASE' }], path1: 'poydat', finalUrl: 'https://x.test/?utm' }], negativeKeywords: ['ilmainen'], sitelinks: [] },
+      display: { ads: [{ id: 'display-1', headline: 'Pöytä', shortHeadlines: ['A'], longHeadline: 'Pitkä', descriptions: ['K'], businessName: 'Puuverstas', callToAction: 'Osta', finalUrl: 'https://x.test', assets: { banner_300x250: 'display-1-banner_300x250.png' } }] },
+    },
+    email: { subject: 'Aihe', preheader: 'Esikatselu', assets: { html: 'uutiskirje.html', desktop: 'uutiskirje-tyopoyta.jpg' }, heroAsset: 'uutiskirje-paakuva.png' },
+  };
+  await store.save(c);
+  for (const [name, type] of [['meta-1-facebook.png', 'image/png'], ['meta-1-story.png', 'image/png'], ['display-1-banner_300x250.png', 'image/png'], ['uutiskirje.html', 'text/html; charset=utf-8'], ['uutiskirje-tyopoyta.jpg', 'image/jpeg']]) {
+    await store.putAsset(c.id, name, type, Buffer.from('data:' + name));
+  }
+  // uutiskirje-paakuva.png puuttuu kokoajasta: raportoidaan, ei kaadu.
+
+  const save = async () => {
+    const r = await req(`/api/campaigns/${c.id}/drive`, { method: 'POST' });
+    assert.equal(r.status, 202, await r.clone().text());
+    for (let i = 0; i < 50; i++) {
+      const j = await (await req(`/api/campaigns/${c.id}/drive`)).json();
+      if (j.status !== 'running') return j;
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    throw new Error('tallennus ei valmistunut');
+  };
+  const j1 = await save();
+  assert.equal(j1.status, 'saved', JSON.stringify(j1));
+  assert.match(j1.result.path, /^Kokoaja\/Puuverstas - Joulu - 2026-12-01$/);
+  assert.deepEqual(j1.result.missing, ['uutiskirje-paakuva.png']);
+  const live = () => [...g.files.values()].filter((f) => !f.trashed);
+  const inFolder = (id) => live().filter((f) => f.parents.includes(id));
+  const subs = Object.fromEntries(inFolder(j1.result.id).map((f) => [f.name, f.id]));
+  assert.deepEqual(Object.keys(subs).sort(), ['Google Ads ja Display', 'Meta', 'Tekstit', 'Uutiskirje']);
+  assert.deepEqual(inFolder(subs.Meta).map((f) => f.name).sort(), ['meta-1-facebook.png', 'meta-1-story.png']);
+  assert.deepEqual(inFolder(subs['Google Ads ja Display']).map((f) => f.name), ['display-1-banner_300x250.png']);
+  assert.deepEqual(inFolder(subs.Uutiskirje).map((f) => [f.name, f.mimeType]).sort(), [['uutiskirje-tyopoyta.jpg', 'image/jpeg'], ['uutiskirje.html', 'text/html']]);
+  const [doc] = inFolder(subs.Tekstit);
+  assert.equal(doc.name, 'Kampanjan tekstit');
+  assert.equal(doc.mimeType, DOC);
+  assert.match(doc.content, /Tammea &lt;joulupöytään&gt;/);
+  assert.match(doc.content, /<h1>Puuverstas – Joulu<\/h1>/);
+  assert.match(doc.content, /H1/);
+  assert.match(doc.content, /Aihe/);
+  assert.equal((await store.get(c.id)).driveExport.id, j1.result.id, 'kansio muistetaan kampanjaan');
+
+  const before = live().length;
+  const j2 = await save();
+  assert.equal(j2.result.id, j1.result.id, 'sama kansio');
+  assert.equal(live().length, before, 'saman nimiset korvataan, ei kaksoiskappaleita');
+  assert.ok([...g.files.values()].some((f) => f.trashed && f.name === 'meta-1-facebook.png'), 'vanha versio roskakoriin');
+
+  // Keskeneräistä kampanjaa ei tallenneta.
+  await store.save({ ...c, id: 'kesken0001', status: 'running' });
+  assert.equal((await req('/api/campaigns/kesken0001/drive', { method: 'POST' })).status, 409);
 });

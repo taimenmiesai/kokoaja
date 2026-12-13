@@ -16,6 +16,7 @@ const { brandDefaults } = require('./lib/brand');
 const { DriveError, brandFromUrl, MAX_UPLOAD } = require('./lib/gdrive');
 const { CHANNELS, TEMPLATES, IMAGE_SIZES, parseOptions, OptionsError, defaultSchedule, isoToHelsinki } = require('./lib/options');
 const { newDraft, applyDraftEdits, cleanPrefill } = require('./lib/draft');
+const { saveToDrive } = require('./lib/campaignExport');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ALLOW_PRIVATE = process.env.ALLOW_PRIVATE_URLS === '1';
@@ -389,6 +390,42 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
   });
 
   /** Luo tai hakee kampanjan kuvakansion Kokoaja/<brändi - kampanja - pvm>. */
+  // Tallenna Driveen: kampanjan koko paketti (kuvat, uutiskirjeet, tekstit) kampanjakansioon.
+  // Tallennus tehdään taustalla; edistyminen haetaan GET-kutsulla.
+  const driveJobs = new Map();
+  const jobView = (j) => (j ? { status: j.status, done: j.done, total: j.total, error: j.error || null, result: j.result || null } : { status: 'idle' });
+  app.get('/api/campaigns/:id/drive', async (req, res) => {
+    const c = await store.get(req.params.id);
+    if (!c) return res.status(404).json({ error: 'Kampanjaa ei löytynyt.' });
+    const j = driveJobs.get(c.id);
+    res.json(j ? jobView(j) : { status: c.driveExport ? 'saved' : 'idle', result: c.driveExport || null });
+  });
+  app.post('/api/campaigns/:id/drive', async (req, res) => {
+    if (!drive) return res.status(404).json({ error: 'Google Drive ei ole käytössä.' });
+    const c = await store.get(req.params.id);
+    if (!c) return res.status(404).json({ error: 'Kampanjaa ei löytynyt.' });
+    if (!['done', 'failed', 'stopped'].includes(c.status) || !c.strategy) return res.status(409).json({ error: 'Kampanjaa ei ole vielä luotu loppuun.' });
+    if (!(await drive.status()).connected) return res.status(409).json({ error: 'Yhdistä Google Drive ensin (Asetukset).' });
+    const running = driveJobs.get(c.id);
+    if (running && running.status === 'running') return res.status(202).json(jobView(running));
+    const theme = c.theme || (c.kind === 'arvostelu' ? 'arvostelumainos' : c.kind === 'tuote' ? 'tuotemainos' : c.title || '');
+    const job = { status: 'running', done: 0, total: 0 };
+    driveJobs.set(c.id, job);
+    saveToDrive({ ...c, theme }, { drive, store, brand: brandNames(c)[0] || brandFromUrl(c.url) || 'Kampanja', onProgress: (d, t) => Object.assign(job, { done: d, total: t }) })
+      .then(async (result) => {
+        job.status = 'saved';
+        job.result = result;
+        const fresh = await store.get(c.id);
+        if (fresh) await store.save({ ...fresh, driveExport: result });
+      })
+      .catch((err) => {
+        job.status = 'error';
+        job.error = err instanceof DriveError ? err.message : 'Tallennus Driveen epäonnistui.';
+        if (!(err instanceof DriveError)) console.error('Drive-tallennus:', err);
+      });
+    res.status(202).json(jobView(job));
+  });
+
   app.post('/api/drive/folders', async (req, res) => {
     if (!drive) return res.status(404).json({ error: 'Google Drive ei ole käytössä.' });
     const body = req.body || {};
