@@ -79,6 +79,10 @@ const WIDE = new Set(['facebook', 'display', 'instagram_landscape', 'banner_728x
 /** Pienet bannerit näytetään omassa koossaan, ei venytettynä. */
 const NATURAL = new Set(['banner_300x250', 'banner_336x280', 'banner_300x600', 'banner_160x600', 'banner_728x90', 'banner_320x50', 'banner_970x250']);
 const STATUS = { draft: 'Luonnos', done: 'Valmis', running: 'Käynnissä', waiting: 'Odottaa Claudea', review: 'Odottaa hyväksyntääsi', stopped: 'Pysäytetty', pending: 'Odottaa', failed: 'Epäonnistui', skipped: 'Ohitettu', ok: 'OK', warn: 'Tarkista', bad: 'Korjaa' };
+// Agenttirivillä näytetään työn kohde (myös vanhoissa kampanjoissa, joihin on tallennettu agentin nimi).
+const STEP_TARGET = { zuckerberg: 'Meta', larry: 'Google', stefu: 'Uutiskirje', dalton: 'Kohdesivun tarkastus' };
+const AGENT_NAME = { zuckerberg: 'Zuckerberg', larry: 'Larry', stefu: 'Stefu', dalton: 'John Dalton' };
+const AGENT_ICON = { done: '✓', ok: '✓', failed: '!', skipped: '–', stopped: '■', review: '●', waiting: '…', pending: '○' };
 const badge = (s) => h('span', { class: `badge s-${s}` }, s === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, STATUS[s] || s);
 
 async function copyText(text, btn) {
@@ -326,9 +330,10 @@ async function showHome(draftRec = null) {
   // Kampanjan tyyppi: tavallinen kampanja tai tuotemainos.
   const kindRadios = [['', 'Kampanja'], ['tuote', 'Tuotemainos'], ['arvostelu', 'Arvostelumainos']].map(([value, label]) => {
     const input = h('input', { type: 'radio', name: 'kind', id: `kind-${value || 'kampanja'}`, value, checked: kind === value });
-    return { input, label: h('label', { class: 'check', for: input.id }, input, label) };
+    const desc = { '': 'Runko, Meta- ja Google-mainokset sekä uutiskirje', tuote: 'Mainokset yhdestä tuotteesta tuotesivun tiedoilla', arvostelu: 'Mainokset asiakkaiden 4–5 tähden arvosteluista' }[value];
+    return { input, label: h('label', { class: 'check kindcard', for: input.id }, input, h('span', {}, h('b', {}, label), h('span', { class: 'hint' }, desc))) };
   });
-  const kindSet = h('fieldset', { class: 'checks' }, h('legend', {}, 'Mitä tehdään?'), kindRadios.map((k) => k.label));
+  const kindSet = h('fieldset', { class: 'kindcards' }, h('legend', {}, 'Mitä tehdään?'), kindRadios.map((k) => k.label));
   const typeRadios = [['yritys', 'Yritysarvostelu'], ['tuote', 'Tuotearvostelu']].map(([value, label]) => {
     const input = h('input', { type: 'radio', name: 'reviewType', id: `rt-${value}`, value, checked: reviewType === value });
     return { input, label: h('label', { class: 'check', for: input.id }, input, label) };
@@ -417,7 +422,7 @@ async function showHome(draftRec = null) {
     h('p', { class: 'hint' }, 'Sivu, jolle kaikki mainokset ja uutiskirjeen pääpainike ohjaavat. Tyhjänä agentit valitsevat kohdesivut sivustolta. Brändin nimellä tehdyssä kampanjassa käytetään muuten brändin tiedoissa olevaa sivustoa.')
   );
   const newsLabel = chBoxes.findIndex((b) => b.value === 'uutiskirje');
-  const chLabels = config.channels.map((ch, i) => h('label', { class: 'check', for: `ch-${ch.key}` }, chBoxes[i], ch.label));
+  const chLabels = config.channels.map((ch, i) => h('label', { class: 'check pill', for: `ch-${ch.key}` }, chBoxes[i], ch.label));
   hideInProduct.push(themeWrap, goalWrap, uploadsWrap, landingWrap);
   if (keepWrap) hideInProduct.push(keepWrap);
   if (newsLabel >= 0) hideInProduct.push(chLabels[newsLabel]);
@@ -427,23 +432,10 @@ async function showHome(draftRec = null) {
         ? 'Tuote- ja arvostelumainoksessa kuvapankin kuvat ovat valittavina taustakuviksi tarkistusvaiheessa. Kansio pitää jakaa "Kaikki, joilla on linkki" -oikeudella.'
         : 'Jos annat kansion, mainosten kuvat haetaan siitä eikä sivustolta. Kuvat valitaan teeman mukaan alikansioiden ja tiedostojen nimistä. Kansio pitää jakaa "Kaikki, joilla on linkki" -oikeudella.';
   };
-  const form = h(
-    'form',
-    { class: 'card stack' },
-    h('h1', {}, dv ? 'Luonnos' : 'Uusi kampanja'),
-    draftNote,
-    driveNote,
-    kindSet,
-    typeSet,
-    kindHint,
-    h(
-      'div',
-      { class: 'row', style: 'align-items:start' },
-      h('div', {}, urlLabel, url, brandPick),
-      productBrandWrap,
-      themeWrap,
-      goalWrap
-    ),
+  const more = (title, hint, ...kids) => h('details', { class: 'more' }, h('summary', {}, title, hint ? h('span', { class: 'hint' }, ' ' + hint) : null), h('div', { class: 'stack more-in' }, kids));
+  const moreImages = more(
+    'Kuvat ja logot',
+    'kuvapankki, logot ja omat kuvat',
     h(
       'div',
       {},
@@ -455,30 +447,60 @@ async function showHome(draftRec = null) {
     h('div', {}, h('label', { for: 'logoDark' }, 'Lataa logo tummalle taustalle ', h('span', { class: 'hint' }, '(valinnainen, valkoinen logo)')), logoDark.input, h('p', { class: 'hint' }, 'Suositeltu muoto: läpinäkyvä PNG (ei taustaa). Käytetään tummilla pinnoilla; ilman sitä logon taakse tulee tarvittaessa vaalea laatta.'), logoDark.info),
     uploadsWrap,
     keepWrap,
-    landingWrap,
-    driveRow,
-    h('fieldset', { class: 'checks' }, h('legend', {}, 'Kanavat'), chLabels),
-    tplSet,
-    sizeSet,
+    driveRow
+  );
+  const moreLanding = more('Kohdelinkki', 'oletuksena agentit valitsevat', landingWrap);
+  const moreSizes = more('Kuvakoot ja uutiskirjepohja', null, sizeSet, tplSet);
+  const mores = [moreImages, moreLanding, moreSizes];
+  // Lisäasetus piiloon, jos kaikki sen kentät on piilotettu (esim. tuotemainoksessa).
+  const syncMore = () => {
+    for (const d of mores) d.hidden = [...d.lastElementChild.children].every((el) => el.hidden);
+  };
+  const recent = h('ul', { class: 'recent' }, h('li', { class: 'meta' }, 'Haetaan…'));
+  const form = h(
+    'form',
+    { class: 'stack homeform' },
+    h('div', { class: 'pagehead' }, h('h1', {}, dv ? 'Luonnos' : 'Uusi kampanja'), h('p', { class: 'meta' }, 'Syötä osoite tai brändi, valitse kanavat ja käynnistä agentit. Mitään ei julkaista.')),
+    draftNote,
+    driveNote,
+    h('section', { class: 'card' }, kindSet),
     h(
-      'fieldset',
-      {},
-      h('legend', {}, 'Aikataulu ', h('span', { class: 'hint' }, '(Suomen aikaa, ei ajasteta mitään)')),
+      'section',
+      { class: 'card stack' },
+      h('h2', { class: 'sec' }, 'Perustiedot'),
+      typeSet,
+      kindHint,
       h(
         'div',
-        { class: 'row3' },
-        h('div', {}, h('label', { for: 'start' }, 'Alkaa'), start),
-        h('div', {}, h('label', { for: 'end' }, 'Päättyy ', h('span', { class: 'hint' }, '(valinnainen)')), end),
-        sendWrap
+        { class: 'row', style: 'align-items:start' },
+        h('div', {}, urlLabel, url, brandPick),
+        productBrandWrap,
+        themeWrap,
+        goalWrap
+      ),
+      h('fieldset', { class: 'checks pills' }, h('legend', {}, 'Kanavat'), chLabels),
+      h(
+        'fieldset',
+        {},
+        h('legend', {}, 'Aikataulu ', h('span', { class: 'hint' }, '(Suomen aikaa, ei ajasteta mitään)')),
+        h(
+          'div',
+          { class: 'row3' },
+          h('div', {}, h('label', { for: 'start' }, 'Alkaa'), start),
+          h('div', {}, h('label', { for: 'end' }, 'Päättyy ', h('span', { class: 'hint' }, '(valinnainen)')), end),
+          sendWrap
+        )
       )
     ),
+    h('section', { class: 'card mores' }, h('h2', { class: 'sec' }, 'Lisäasetukset ', h('span', { class: 'hint' }, '(valinnaisia)')), mores),
     config.claudeMode === 'queue'
       ? h('p', { class: 'note' }, 'Tekstit kirjoittaa Claude-ajo, joka käynnistyy uudesta kampanjasta sekä rungon ja sivuprofiilin hyväksynnöistä. Kampanja valmistuu, kun Claude-ajo on kirjoittanut tekstit.')
       : null,
     !config.dalton ? h('p', { class: 'note' }, 'Sivutarkastajaa ei ole kytketty (DALTON_URL). Kampanjat tehdään ilman sivutarkastusta.') : null,
     err,
-    h('div', { class: 'actions' }, btn, dv ? [saveBtn, delBtn, saveInfo] : null)
+    h('div', { class: 'actions submitbar' }, btn, dv ? [saveBtn, delBtn, saveInfo] : null)
   );
+  form.addEventListener('change', syncMore);
   for (const k of kindRadios) k.input.addEventListener('change', syncBankHint);
   syncBankHint();
   if (dv) {
@@ -626,7 +648,20 @@ async function showHome(draftRec = null) {
     }
   });
 
-  app.append(form);
+  syncMore();
+  // Virheen tai Driven kentän tullessa näkyviin avataan sen lisäasetus.
+  for (const d of mores) if (d.querySelector('.error:not([hidden]):not(:empty)')) d.open = true;
+  app.append(h('div', { class: 'home' }, form, h('aside', { class: 'home-side' }, h('div', { class: 'card' }, h('h2', { class: 'sec' }, 'Viimeisimmät'), recent, h('a', { href: '#/kampanjat', class: 'more-link' }, 'Kaikki kampanjat →')))));
+  loadCampaigns()
+    .then((list) => {
+      const latest = list.filter((c) => !c.archived).slice(0, 6);
+      recent.replaceChildren(
+        ...(latest.length
+          ? latest.map((c) => h('li', {}, h('a', { href: `#/k/${c.id}` }, campaignTitle(c)), h('span', { class: 'meta' }, brandOf(c), ' · ', new Date(c.createdAt).toLocaleDateString('fi-FI')), badge(c.status)))
+          : [h('li', { class: 'meta' }, 'Ei vielä kampanjoita.')])
+      );
+    })
+    .catch(() => recent.replaceChildren(h('li', { class: 'meta' }, 'Kampanjoita ei saatu haettua.')));
   if (dv) {
     syncFiles();
     lookupLogo();
@@ -671,15 +706,23 @@ async function showCampaign(id, tab) {
   dupBtn.addEventListener('click', () => duplicateCampaign(c.id, dupBtn, dupErr));
   app.append(
     crumbs(['Etusivu', '#/'], ['Kampanjat', '#/kampanjat'], [brandOf(c), '#/kampanjat?brandi=' + encodeURIComponent(brandOf(c))], [c.title || c.brand || c.url]),
-    h('div', { class: 'title-row' }, h('h1', {}, c.title || c.brand || c.url), h('div', { class: 'actions' }, dupBtn, dupErr)),
+    h('p', { class: 'brandpill' }, h('span', { class: 'bdot', style: 'background:var(--accent)' }), brandOf(c), c.kind === 'tuote' ? ' · Tuotemainos' : c.kind === 'arvostelu' ? ' · Arvostelumainos' : ''),
+    h('div', { class: 'title-row' }, h('h1', {}, c.title || c.brand || c.url), badge(c.status), h('div', { class: 'actions' }, dupBtn, dupErr)),
     c.copiedFrom && c.copiedFrom.id ? h('p', { class: 'meta' }, 'Monistettu kampanjasta ', h('a', { href: `#/k/${c.copiedFrom.id}` }, c.copiedFrom.title || 'alkuperäinen'), '.') : '',
     c.archived ? h('p', { class: 'note' }, 'Kampanja on arkistoitu. ', h('a', { href: '#/kampanjat?arkisto=1' }, 'Arkistoidut kampanjat')) : '',
-    h('p', { class: 'meta' }, [c.url, c.brand && `brändin tiedot Drivesta (${(c.brandFolder && c.brandFolder.name) || c.brand})`, c.landingUrl && `kohdelinkki ${c.landingUrl}`, c.theme && `teema: ${c.theme}`, c.imageBank && 'kuvat kuvapankista', c.uploadFolder && `ladatut kuvat: ${c.uploadFolder.path}`, config && (config.goals.find((g) => g.key === c.goal) || {}).label, fmtDate(c.createdAt)].filter(Boolean).join(' · ')),
-    h('p', { class: 'meta' }, [`Kanavat: ${channelsOf(c).map(channelLabel).join(', ')}`, c.schedule && `Kampanja-aika: ${scheduleText(c.schedule)}`].filter(Boolean).join(' · ')),
+    h('p', { class: 'meta campmeta' }, [c.url, c.brand && `brändin tiedot Drivesta (${(c.brandFolder && c.brandFolder.name) || c.brand})`, c.landingUrl && `kohdelinkki ${c.landingUrl}`, c.theme && `teema: ${c.theme}`, c.imageBank && 'kuvat kuvapankista', c.uploadFolder && `ladatut kuvat: ${c.uploadFolder.path}`, config && (config.goals.find((g) => g.key === c.goal) || {}).label, `luotu ${fmtDate(c.createdAt)}`].filter(Boolean).join(' · ')),
+    h('p', { class: 'meta campmeta' }, [`Kanavat: ${channelsOf(c).map(channelLabel).join(', ')}`, c.schedule && `Kampanja-aika: ${scheduleText(c.schedule)}`].filter(Boolean).join(' · ')),
     h(
       'div',
-      { class: 'steps' },
-      STEP_ORDER.filter((k) => c.steps[k] && !((c.kind === 'tuote' || c.kind === 'arvostelu') && ['strategia', 'stefu', 'dalton'].includes(k))).map((k) => c.steps[k]).map((s) => h('div', { class: 'step' }, h('b', {}, s.label), h('div', { class: 'meta' }, s.desc), badge(s.status), s.note ? h('div', { class: 'meta' }, s.note) : null))
+      { class: 'agents-row', role: 'list', 'aria-label': 'Agenttien tila' },
+      STEP_ORDER.filter((k) => c.steps[k] && !((c.kind === 'tuote' || c.kind === 'arvostelu') && ['strategia', 'stefu', 'dalton'].includes(k))).map((k) => ({ ...c.steps[k], label: STEP_TARGET[k] || c.steps[k].label, agent: AGENT_NAME[k] })).map((s) =>
+        h(
+          'div',
+          { class: `agent s-${s.status}`, role: 'listitem', title: [s.agent && `Agentti: ${s.agent}`, s.desc, s.note].filter(Boolean).join('\n') },
+          h('span', { class: 'agent-i', 'aria-hidden': 'true' }, s.status === 'running' ? h('span', { class: 'spin' }) : AGENT_ICON[s.status] || '○'),
+          h('span', { class: 'agent-t' }, h('b', {}, s.label), h('span', {}, STATUS[s.status] || s.status), s.note && s.status !== 'done' ? h('span', { class: 'agent-note' }, s.note) : null)
+        )
+      )
     )
   );
   if (c.error) app.append(h('p', { class: 'error', style: 'margin-top:16px', role: 'alert' }, h('b', {}, c.status === 'stopped' ? 'Miksi pysäytetty: ' : 'Miksi jäi kesken: '), c.error));
@@ -1603,7 +1646,6 @@ async function route() {
     else if (page === 'asetukset') await showSettings();
     else {
       await showHome();
-      loadCampaigns().catch(() => {});
     }
   } catch (ex) {
     clear();

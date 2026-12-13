@@ -93,65 +93,25 @@ const nav = {
     if (this.ready) return;
     this.ready = true;
     const tg = document.querySelector('.navtoggle');
-    const menu = document.querySelector('.mainnav');
-    const st = document.querySelector('.subtoggle');
-    const hs = st.closest('.has-sub');
-    const desk = window.matchMedia('(min-width: 901px)');
-    let tm = null;
-    const openSub = () => {
-      clearTimeout(tm);
-      if (!desk.matches) return;
-      hs.classList.add('open');
-      st.setAttribute('aria-expanded', 'true');
+    const side = document.querySelector('.side');
+    const close = () => {
+      side.classList.remove('open');
+      tg.setAttribute('aria-expanded', 'false');
     };
-    const closeSub = (d) => {
-      clearTimeout(tm);
-      tm = setTimeout(() => {
-        hs.classList.remove('open');
-        st.setAttribute('aria-expanded', 'false');
-      }, d);
-    };
-    tg.addEventListener('click', () => tg.setAttribute('aria-expanded', menu.classList.toggle('open')));
-    hs.addEventListener('mouseenter', () => (hs.classList.remove('esc'), openSub()));
-    hs.addEventListener('mouseleave', () => closeSub(350));
-    hs.addEventListener('focusin', () => !hs.classList.contains('esc') && openSub());
-    hs.addEventListener('focusout', (e) => {
-      if (!hs.contains(e.relatedTarget)) {
-        hs.classList.remove('esc');
-        closeSub(0);
-      }
-    });
-    st.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (desk.matches) {
-        // Työpöydällä painike vie kaikkiin kampanjoihin; alavalikko aukeaa osoittimella tai näppäimistöllä.
-        location.hash = '#/kampanjat';
-        return;
-      }
-      st.setAttribute('aria-expanded', String(st.getAttribute('aria-expanded') !== 'true'));
-    });
-    document.addEventListener('click', (e) => {
-      if (!e.target.closest('.has-sub')) {
-        hs.classList.remove('open');
-        st.setAttribute('aria-expanded', 'false');
-      }
+    tg.addEventListener('click', () => tg.setAttribute('aria-expanded', String(side.classList.toggle('open'))));
+    side.addEventListener('click', (e) => {
+      const a = e.target.closest('a');
+      if (!a) return;
+      close();
+      a.blur();
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && hs.contains(document.activeElement)) {
-        st.focus();
-        hs.classList.add('esc');
-        hs.classList.remove('open');
-        st.setAttribute('aria-expanded', 'false');
+      if (e.key === 'Escape' && side.classList.contains('open')) {
+        close();
+        tg.focus();
       }
     });
-    menu.addEventListener('click', (e) => {
-      if (!e.target.closest('a')) return;
-      menu.classList.remove('open');
-      hs.classList.remove('open');
-      tg.setAttribute('aria-expanded', 'false');
-      st.setAttribute('aria-expanded', 'false');
-      e.target.closest('a').blur();
-    });
+    loadCampaigns().catch(() => {});
     const out = document.querySelector('.logout-item');
     if (config && config.login) {
       out.hidden = false;
@@ -163,7 +123,7 @@ const nav = {
   },
   /** Korostaa nykyisen sivun valikossa. */
   mark(key) {
-    for (const el of document.querySelectorAll('#navlist [data-nav]')) {
+    for (const el of document.querySelectorAll('.side [data-nav]')) {
       const on = el.dataset.nav === key;
       el.classList.toggle('active', on);
       if (el.tagName === 'A') {
@@ -422,11 +382,59 @@ function calPresets() {
   ];
 }
 
+/**
+ * Aikajanan veto hiirellä vaakatasossa. Kosketus ja ohjauslevy vierittävät selaimen omalla tavalla.
+ * Lyhyt painallus on klikkaus (avaa kampanjan), yli 5 px:n veto ei avaa mitään.
+ */
+function dragPan(wr) {
+  let x0 = 0;
+  let left0 = 0;
+  let id = null;
+  let moved = false;
+  wr.classList.add('draggable');
+  wr.addEventListener('pointerdown', (e) => {
+    moved = false;
+    if (e.pointerType !== 'mouse' || e.button !== 0 || wr.scrollWidth <= wr.clientWidth) return;
+    id = e.pointerId;
+    x0 = e.clientX;
+    left0 = wr.scrollLeft;
+  });
+  wr.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    const dx = e.clientX - x0;
+    if (!moved && Math.abs(dx) < 5) return;
+    if (!moved) {
+      moved = true;
+      wr.setPointerCapture(id);
+      wr.classList.add('dragging');
+    }
+    wr.scrollLeft = left0 - dx;
+    e.preventDefault();
+  });
+  const end = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    wr.classList.remove('dragging');
+  };
+  wr.addEventListener('pointerup', end);
+  wr.addEventListener('pointercancel', end);
+  // Vedon jälkeinen klikkaus ei avaa kampanjaa.
+  wr.addEventListener(
+    'click',
+    (e) => {
+      if (!moved) return;
+      moved = false;
+      e.stopPropagation();
+      e.preventDefault();
+    },
+    true
+  );
+}
+
 async function showCalendar() {
   clear();
-  app.append(crumbs(['Etusivu', '#/'], ['Kalenteri']), h('h1', {}, 'Kampanjakalenteri'));
-  const lede = h('p', { class: 'meta' }, 'Kokoajan kampanjat kalenterina tai listana. Valitse aikaväli, vertaa edelliseen vuoteen ja suodata brändejä. Kampanjan tiedot aukeavat klikkaamalla.');
-  app.append(lede);
+  const head = h('div', { class: 'pagehead calhead' }, h('div', {}, h('h1', {}, 'Kalenteri'), h('p', { class: 'meta' }, 'Kampanjat brändeittäin. Vedä aikajanaa hiirellä sivuttain, klikkaa kampanjaa nähdäksesi tiedot.')));
+  app.append(head);
   let all;
   try {
     all = await loadCampaigns();
@@ -455,7 +463,7 @@ async function showCalendar() {
       calState.off[b] = !x.checked;
       render();
     });
-    return h('label', {}, x, h('span', { class: 'swatch', style: `background:${colors[b]}` }), b);
+    return h('label', { class: 'pill' }, x, h('span', { class: 'swatch', style: `background:${colors[b]}` }), b);
   });
   const preset = h('select', { 'aria-label': 'Valmis aikaväli' }, presets.map((p) => h('option', { value: p.v }, p.label)), h('option', { value: 'custom' }, 'Oma valinta'));
   preset.value = presets.some((p) => p.v === calState.preset) ? calState.preset : 'custom';
@@ -475,13 +483,40 @@ async function showCalendar() {
       render();
     });
   cmp.addEventListener('change', render);
+  // Edellinen / seuraava jakso (saman pituinen) ja paluu tähän päivään.
+  const step = (dir) => {
+    const a = parseDay(from.value);
+    const b = parseDay(to.value);
+    if (Number.isNaN(a) || Number.isNaN(b) || a > b) return;
+    const len = b - a + DAY_MS;
+    from.value = dayStr(a + dir * len);
+    to.value = dayStr(b + dir * len);
+    preset.value = 'custom';
+    calState.preset = 'custom';
+    render();
+  };
+  const prevBtn = h('button', { type: 'button', class: 'iconbtn', title: 'Edellinen jakso', 'aria-label': 'Edellinen jakso', onclick: () => step(-1) }, '‹');
+  const nextBtn = h('button', { type: 'button', class: 'iconbtn', title: 'Seuraava jakso', 'aria-label': 'Seuraava jakso', onclick: () => step(1) }, '›');
+  const todayBtn = h(
+    'button',
+    {
+      type: 'button',
+      onclick: () => {
+        preset.value = presets[0].v;
+        calState.preset = presets[0].v;
+        [from.value, to.value] = presets[0].v.split('|');
+        render();
+      },
+    },
+    'Tänään'
+  );
 
   const ctl = h(
     'div',
     { class: 'calctl' },
     brands.length ? h('fieldset', {}, h('legend', {}, 'Näytä'), whoBoxes) : null,
-    h('fieldset', {}, h('legend', {}, 'Aikaväli'), preset, h('label', {}, 'Alku ', from), h('label', {}, 'Loppu ', to)),
-    h('fieldset', {}, h('legend', {}, 'Vertailu'), h('label', {}, cmp, 'Vertaa edelliseen vuoteen'))
+    h('fieldset', {}, h('legend', {}, 'Aikaväli'), h('span', { class: 'stepper' }, prevBtn, todayBtn, nextBtn), preset, h('label', {}, 'Alku ', from), h('label', {}, 'Loppu ', to)),
+    h('fieldset', {}, h('legend', {}, 'Vertailu'), h('label', { class: 'switch' }, cmp, 'Vertaa edelliseen vuoteen'))
   );
   const legend = h(
     'div',
@@ -493,11 +528,11 @@ async function showCalendar() {
     h('span', {}, h('i', { class: 'lg-mail' }, '✉'), 'Uutiskirjeen lähetyspäivä')
   );
   const cals = h('div', {});
-  const detail = h('div', { class: 'caldetail', hidden: true, tabindex: '-1' });
+  const detail = h('aside', { class: 'caldetail', hidden: true, tabindex: '-1', 'aria-label': 'Valitun kampanjan tiedot' });
   const cmpWrap = h('div', { hidden: true }, h('h3', {}, 'Vertailu: kampanjapäivät valitulla aikavälillä'), h('p', { class: 'meta' }, 'Kesken jääneitä kampanjoita ei lasketa.'));
   const cmpTable = h('table', { class: 'cmp' });
   cmpWrap.append(h('div', { class: 'table-wrap' }, cmpTable));
-  const calBox = h('div', {}, legend, cals, detail, cmpWrap);
+  const calBox = h('div', { class: 'calbox' }, h('div', { class: 'calmain' }, legend, cals, cmpWrap), detail);
   const listBox = h('div', { class: 'archive' });
 
   const setView = (v) => {
@@ -514,7 +549,8 @@ async function showCalendar() {
     app.append(h('section', { class: 'card' }, h('p', { class: 'empty' }, 'Ei vielä kampanjoita kalenterissa. ', h('a', { href: '#/' }, 'Tee uusi kampanja'))));
     return;
   }
-  app.append(tabs, ctl, calBox, listBox);
+  head.append(tabs);
+  app.append(ctl, calBox, listBox);
   setView(calState.view);
 
   const on = (w) => !calState.off[w];
@@ -535,12 +571,41 @@ async function showCalendar() {
     return h('dl', {}, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
   }
 
-  function show(c) {
+  function hideDetail() {
+    calState.sel = null;
+    detail.hidden = true;
+    calBox.classList.remove('has-detail');
+  }
+
+  function show(c, scroll = true) {
     calState.sel = c.id;
     detail.hidden = false;
+    calBox.classList.add('has-detail');
     detail.style.setProperty('--c', colors[c.who]);
-    detail.replaceChildren(h('h4', {}, campaignTitle(c)), detailRows(c), h('p', { style: 'margin:12px 0 0' }, h('a', { class: 'button', href: `#/k/${c.id}` }, 'Avaa kampanja')));
+    // Saman brändin kampanjat vuotta aiemmin (±2 viikkoa).
+    const pa = shiftYear(c.s, -1) - 14 * DAY_MS;
+    const pb = shiftYear(c.e, -1) + 14 * DAY_MS;
+    const ago = items.filter((x) => x.id !== c.id && x.who === c.who && inRange(x, pa, pb));
+    const dupErr = h('span', { class: 'error', role: 'alert', hidden: true });
+    const dupBtn = h('button', { type: 'button', title: 'Kopioi syötteet uudeksi luonnokseksi, jota voi muokata ennen ajoa' }, 'Monista luonnokseksi');
+    dupBtn.addEventListener('click', () => duplicateCampaign(c.id, dupBtn, dupErr));
+    detail.replaceChildren(
+      h('div', { class: 'cd-head' }, h('p', { class: 'brandpill' }, h('span', { class: 'bdot', style: `background:${colors[c.who]}` }), c.who), h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Sulje tiedot', title: 'Sulje', onclick: () => (hideDetail(), render(true)) }, '×')),
+      h('h4', {}, campaignTitle(c)),
+      detailRows(c),
+      h(
+        'div',
+        { class: 'cd-ago' },
+        h('b', {}, 'Vuosi sitten'),
+        ago.length
+          ? h('ul', { class: 'plain' }, ago.map((x) => h('li', {}, h('a', { href: `#/k/${x.id}` }, campaignTitle(x)), ` · ${fiDay(x.s)}${x.e !== x.s ? '–' + fiDay(x.e) : ''}`)))
+          : h('p', { class: 'meta' }, 'Ei saman brändin kampanjaa samaan aikaan vuotta aiemmin.')
+      ),
+      h('div', { class: 'actions' }, h('a', { class: 'button primary', href: `#/k/${c.id}` }, 'Avaa kampanja'), dupBtn),
+      dupErr
+    );
     render(true);
+    if (scroll && window.matchMedia('(max-width: 1100px)').matches) detail.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   function buildCal(a, b, title) {
@@ -676,6 +741,7 @@ async function showCalendar() {
     for (const wr of wraps) {
       if (!keepDetail && wr.scrollWidth > wr.clientWidth && frac > 0) wr.scrollLeft = Math.max(0, 120 + frac * (wr.firstChild.scrollWidth - 120) - wr.clientWidth / 2);
       wr.addEventListener('scroll', () => wraps.forEach((o) => o !== wr && Math.abs(o.scrollLeft - wr.scrollLeft) > 1 && (o.scrollLeft = wr.scrollLeft)));
+      dragPan(wr);
     }
     cmpWrap.hidden = !cmp.checked;
     if (cmp.checked) {
@@ -697,17 +763,14 @@ async function showCalendar() {
     }
     if (!keepDetail && calState.sel) {
       const c = items.find((x) => x.id === calState.sel);
-      if (!c || !on(c.who) || !inRange(c, a, b)) {
-        calState.sel = null;
-        detail.hidden = true;
-      }
+      if (!c || !on(c.who) || !inRange(c, a, b)) hideDetail();
     }
     renderList(a, b);
   }
 
   render();
   const pre = calState.sel && items.find((x) => x.id === calState.sel);
-  if (pre && on(pre.who)) show(pre);
+  if (pre && on(pre.who)) show(pre, false);
 }
 
 // ---------- asetukset ----------
