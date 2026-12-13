@@ -160,7 +160,8 @@ ul.plain li { margin: 2px 0; overflow-wrap: anywhere; }
 
 /* ---------- sivupalkki ---------- */
 .shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
-.side { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; z-index: 20; }
+.side { background: var(--surface); border-right: 1px solid var(--border); z-index: 20; }
+.side-in { position: sticky; top: 0; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; }
 .side-top { display: flex; align-items: center; justify-content: space-between; padding: 18px 18px 14px; }
 .logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; letter-spacing: -.01em; color: var(--text); text-decoration: none; }
 .logomark { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; font-size: 15px; font-weight: 800; }
@@ -178,7 +179,6 @@ ul.plain li { margin: 2px 0; overflow-wrap: anywhere; }
 .brandnav a { font-weight: 500; overflow-wrap: anywhere; }
 .brandnav .arch a { font-size: 13.5px; color: var(--muted); }
 .side-foot { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
-.side-foot .agents { font-size: 13px; color: var(--muted); margin: 0 10px 8px; line-height: 1.5; }
 .side-foot .logout-item { margin: 0; }
 .navbtn { font-weight: 500; }
 .navtoggle { display: none; font-size: 20px; line-height: 1; color: var(--text); background: none; border: 1px solid var(--border); border-radius: 8px; padding: 7px 11px; }
@@ -186,7 +186,8 @@ ul.plain li { margin: 2px 0; overflow-wrap: anywhere; }
 .mainnav .bdot { margin-right: 0; }
 @media (max-width: 900px) {
   .shell { display: block; }
-  .side { position: sticky; height: auto; max-height: 100vh; border-right: 0; border-bottom: 1px solid var(--border); }
+  .side { position: sticky; top: 0; max-height: 100vh; overflow-y: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  .side-in { position: static; height: auto; }
   .side-top { padding: 10px 16px; }
   .navtoggle { display: inline-flex; }
   .sidenav { display: none; padding: 0 12px 14px; }
@@ -417,3 +418,4 @@ details.more .more-in { padding: 0 0 18px 20px; }
 .calwrap.dragging { cursor: grabbing; user-select: none; }
 .calwrap.dragging .cal-bar, .calwrap.dragging .cal-mail { pointer-events: none; }
 .cal-bar { border-radius: 6px; }
+.side-foot:has(.logout-item[hidden]) { display: none; }
