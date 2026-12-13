@@ -79,6 +79,9 @@ const WIDE = new Set(['facebook', 'display', 'instagram_landscape', 'banner_728x
 /** Pienet bannerit näytetään omassa koossaan, ei venytettynä. */
 const NATURAL = new Set(['banner_300x250', 'banner_336x280', 'banner_300x600', 'banner_160x600', 'banner_728x90', 'banner_320x50', 'banner_970x250']);
 const STATUS = { draft: 'Luonnos', done: 'Valmis', running: 'Käynnissä', waiting: 'Odottaa Claudea', review: 'Odottaa hyväksyntääsi', stopped: 'Pysäytetty', pending: 'Odottaa', failed: 'Epäonnistui', skipped: 'Ohitettu', ok: 'OK', warn: 'Tarkista', bad: 'Korjaa' };
+// Agenttirivillä näytetään työn kohde (myös vanhoissa kampanjoissa, joihin on tallennettu agentin nimi).
+const STEP_TARGET = { zuckerberg: 'Meta', larry: 'Google', stefu: 'Uutiskirje', dalton: 'Kohdesivun tarkastus' };
+const AGENT_NAME = { zuckerberg: 'Zuckerberg', larry: 'Larry', stefu: 'Stefu', dalton: 'John Dalton' };
 const AGENT_ICON = { done: '✓', ok: '✓', failed: '!', skipped: '–', stopped: '■', review: '●', waiting: '…', pending: '○' };
 const badge = (s) => h('span', { class: `badge s-${s}` }, s === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, STATUS[s] || s);
 
@@ -712,10 +715,10 @@ async function showCampaign(id, tab) {
     h(
       'div',
       { class: 'agents-row', role: 'list', 'aria-label': 'Agenttien tila' },
-      STEP_ORDER.filter((k) => c.steps[k] && !((c.kind === 'tuote' || c.kind === 'arvostelu') && ['strategia', 'stefu', 'dalton'].includes(k))).map((k) => c.steps[k]).map((s) =>
+      STEP_ORDER.filter((k) => c.steps[k] && !((c.kind === 'tuote' || c.kind === 'arvostelu') && ['strategia', 'stefu', 'dalton'].includes(k))).map((k) => ({ ...c.steps[k], label: STEP_TARGET[k] || c.steps[k].label, agent: AGENT_NAME[k] })).map((s) =>
         h(
           'div',
-          { class: `agent s-${s.status}`, role: 'listitem', title: [s.desc, s.note].filter(Boolean).join('\n') },
+          { class: `agent s-${s.status}`, role: 'listitem', title: [s.agent && `Agentti: ${s.agent}`, s.desc, s.note].filter(Boolean).join('\n') },
           h('span', { class: 'agent-i', 'aria-hidden': 'true' }, s.status === 'running' ? h('span', { class: 'spin' }) : AGENT_ICON[s.status] || '○'),
           h('span', { class: 'agent-t' }, h('b', {}, s.label), h('span', {}, STATUS[s.status] || s.status), s.note && s.status !== 'done' ? h('span', { class: 'agent-note' }, s.note) : null)
         )
