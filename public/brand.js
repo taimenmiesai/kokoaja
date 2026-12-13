@@ -212,7 +212,7 @@ async function showBrandEdit(name) {
   const LOGO_TYPES = ['image/png', 'image/svg+xml', 'image/jpeg', 'image/webp'];
   const logoBox = (label, key, versio) => {
     const cur = data.logos && data.logos[key];
-    const info = h('p', { class: 'hint' }, cur ? h('span', { class: 'saved-logo' + (versio ? ' on-dark' : '') }, h('img', { src: cur.url, alt: label, class: 'profile-logo' }), ` ${cur.folder}/${cur.name}`) : 'Ei tallennettua logoa.');
+    const info = h('p', { class: 'hint' }, cur ? h('span', { class: 'saved-logo' + (/tumma/.test(versio) ? ' on-dark' : '') }, h('img', { src: cur.url, alt: label, class: 'profile-logo' }), ` ${cur.folder}/${cur.name}`) : 'Ei tallennettua logoa.');
     const input = h('input', { type: 'file', accept: LOGO_TYPES.join(','), 'aria-label': `Vaihda: ${label}` });
     input.addEventListener('change', async () => {
       const file = input.files && input.files[0];
@@ -223,7 +223,7 @@ async function showBrandEdit(name) {
         const r = await fetch('/api/drive/logo?target=' + encodeURIComponent(name) + (versio ? '&versio=' + versio : ''), { method: 'POST', headers: { 'content-type': file.type }, body: file });
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(body.error || 'Lataus epäonnistui');
-        info.replaceChildren(h('span', { class: 'saved-logo' + (versio ? ' on-dark' : '') }, h('img', { src: body.logo.url, alt: label, class: 'profile-logo' }), ` Tallennettu: ${body.logo.folder}/${body.logo.name}`));
+        info.replaceChildren(h('span', { class: 'saved-logo' + (/tumma/.test(versio) ? ' on-dark' : '') }, h('img', { src: body.logo.url, alt: label, class: 'profile-logo' }), ` Tallennettu: ${body.logo.folder}/${body.logo.name}`));
       } catch (ex) {
         info.replaceChildren(h('span', { class: 'error' }, ex.message));
       }
@@ -231,7 +231,7 @@ async function showBrandEdit(name) {
     });
     return h('div', {}, h('b', {}, label), info, input);
   };
-  if (data.logos) logosCard.append(h('p', { class: 'meta' }, 'Logot ovat Drivessa brändikansiossa. Uusi logo tallentuu heti ja korvaa vanhan uusissa kampanjoissa.'), h('div', { class: 'grid' }, logoBox('Logo vaalealle taustalle', 'logo', ''), logoBox('Valkoinen logo tummalle taustalle', 'logoOnDark', 'tumma')));
+  if (data.logos) logosCard.append(h('p', { class: 'meta' }, 'Logot ovat Drivessa brändikansiossa. Uusi logo tallentuu heti ja korvaa vanhan uusissa kampanjoissa.'), h('div', { class: 'grid' }, logoBox('Logo vaalealle taustalle', 'logo', ''), logoBox('Valkoinen logo tummalle taustalle', 'logoOnDark', 'tumma'), logoBox('Vaakalogo vaalealle taustalle (story)', 'logoWide', 'vaaka'), logoBox('Valkoinen vaakalogo tummalle taustalle (story)', 'logoWideOnDark', 'vaaka-tumma')));
   else logosCard.append(h('p', { class: 'meta' }, config.drive ? h('span', {}, 'Logot tallennetaan Driveen. ', h('a', { href: '/oauth/google/start' }, 'Yhdistä Google Drive'), '.') : 'Logojen tallennus vaatii Google Drive -yhteyden.'));
 
   // ---------- tallennus ----------

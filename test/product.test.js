@@ -263,3 +263,16 @@ test('kaupan merkit tageista, tarkistusvaiheen valinnat ja brändin tähti- ja p
   assert.ok(BS.sanitize({ buttonRadius: '99' }).errors.length);
   assert.equal(BS.isEmpty({ buttonRadius: 0 }), false);
 });
+
+test('tuotemainoksen logo: vaakalogo storyyn ja vaalea sivuston logo ilman laattaa taustakuvalla', () => {
+  const brand = { primary: '#E5A711', primaryDeep: '#E5A711', onPrimary: '#000000', dark: '#2A2B2A', light: '#F5F5F5', text: '#2A2B2A', fontHeading: 'Arial', fontBody: 'Arial' };
+  const ad = { headline: 'x', sub: 'y', callToAction: 'Osta', story: { headline: '', sub: '' }, imageUrl: null, bgUrl: 'https://k.fi/bg.jpg', product: { name: 'Puku', priceText: '79,99 €' } };
+  const body = (f, ctx, a = ad) => creativeHtml(a, f, ctx).split('<body>')[1];
+  const wide = { brand, brandName: 'HA', domain: 'k.fi', logo: 'https://k.fi/main.png', logoTone: 'dark', logoOnDark: 'https://k.fi/white.png', logoWide: 'https://k.fi/wide.png', logoWideTone: 'dark', logoWideOnDark: 'https://k.fi/wide-white.png' };
+  assert.match(body('story', wide), /wide-white\.png/, 'taustakuvalla valkoinen vaakalogo');
+  assert.match(body('story', wide, { ...ad, bgUrl: null }), /k\.fi\/wide\.png/, 'ilman taustakuvaa tumma vaakalogo');
+  assert.doesNotMatch(body('instagram', wide), /wide/, 'muut koot käyttävät kaksirivistä');
+  const site = { brand, brandName: 'HA', domain: 'k.fi', logo: 'https://k.fi/site-white.png', logoTone: 'light' };
+  assert.doesNotMatch(body('instagram', site), /cr-plate/, 'vaalea logo suoraan taustakuvan päälle');
+  assert.match(body('instagram', site, { ...ad, bgUrl: null }), /cr-plate pl-dark/, 'vaalealla pohjalla tumma laatta');
+});

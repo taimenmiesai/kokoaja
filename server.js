@@ -342,7 +342,7 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
             if (err instanceof DriveError && err.status === 404) return null; // ei brändikansiota
             throw err;
           });
-          logos = { logo: await drive.findLogo(name), logoOnDark: await drive.findLogo(name, 'dark') };
+          logos = { logo: await drive.findLogo(name), logoOnDark: await drive.findLogo(name, 'dark'), logoWide: await drive.findLogo(name, 'wide'), logoWideOnDark: await drive.findLogo(name, 'wideDark') };
         }
       } catch (err) {
         if (!(err instanceof DriveError)) throw err;
@@ -437,8 +437,8 @@ function createApp({ store, pipeline, routine = null, drive = null, trimImage = 
       // Tyhjä reunus pois, jotta logo täyttää mainosten logopaikan.
       const trimmed = trimImage && /^image\/(png|webp|jpeg)$/.test(type) && data.length ? await trimImage(data, type).catch(() => null) : null;
       if (trimmed) ({ contentType: type, data } = trimmed);
-      // versio=tumma: valkoinen logo tummille taustoille
-      const variant = req.query.versio === 'tumma' ? 'dark' : 'main';
+      // versio=tumma: valkoinen logo tummille taustoille; vaaka ja vaaka-tumma: yksirivinen logo (story)
+      const variant = { tumma: 'dark', vaaka: 'wide', 'vaaka-tumma': 'wideDark' }[req.query.versio] || 'main';
       res.json({ brand, variant, logo: await drive.saveLogo(brand, type, data, variant) });
     } catch (err) {
       driveErr(res, err);
