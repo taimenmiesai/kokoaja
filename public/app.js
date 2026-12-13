@@ -699,6 +699,65 @@ async function showHome(draftRec = null) {
 
 // ---------- kampanja ----------
 
+/**
+ * Tallenna Driveen: koko paketti (Meta, Google Ads ja Display, Uutiskirje, Tekstit) kampanjan
+ * Drive-kansioon. Edistyminen näytetään painikkeessa, lopuksi linkki kansioon.
+ */
+function driveSave(c) {
+  const btn = h('button', { type: 'button', class: 'primary', title: 'Tallentaa kaikki kokoajan tekemät kuvat, uutiskirjeet ja tekstit kampanjan kansioon Google Driveen. Uusi tallennus korvaa saman nimiset tiedostot.' }, 'Tallenna Driveen');
+  const info = h('p', { class: 'meta drive-info', role: 'status' });
+  const label = 'Tallenna Driveen';
+  const showSaved = (r) => {
+    info.className = 'meta drive-info';
+    info.replaceChildren(
+      'Tallennettu Driveen ',
+      new Date(r.savedAt).toLocaleString('fi-FI', { dateStyle: 'short', timeStyle: 'short' }),
+      ': ',
+      h('a', { href: r.url, target: '_blank', rel: 'noopener' }, r.path || r.name),
+      r.missing && r.missing.length ? ` (${r.missing.length} tiedostoa puuttui kokoajasta)` : ''
+    );
+  };
+  const fail = (msg) => {
+    btn.disabled = false;
+    btn.textContent = label;
+    info.className = 'error drive-info';
+    info.textContent = msg;
+  };
+  const poll = async () => {
+    let j;
+    try {
+      j = await api(`/api/campaigns/${encodeURIComponent(c.id)}/drive`);
+    } catch (ex) {
+      return fail(ex.message);
+    }
+    if (j.status === 'running') {
+      btn.disabled = true;
+      btn.textContent = j.total ? `Tallennetaan ${j.done}/${j.total}…` : 'Tallennetaan…';
+      setTimeout(poll, 1500);
+      return;
+    }
+    btn.disabled = false;
+    btn.textContent = label;
+    if (j.status === 'error') return fail(j.error || 'Tallennus Driveen epäonnistui.');
+    if (j.result) showSaved(j.result);
+  };
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    btn.textContent = 'Tallennetaan…';
+    info.className = 'meta drive-info';
+    info.textContent = '';
+    try {
+      await api(`/api/campaigns/${encodeURIComponent(c.id)}/drive`, { method: 'POST' });
+      poll();
+    } catch (ex) {
+      fail(ex.message);
+    }
+  });
+  if (c.driveExport) showSaved(c.driveExport);
+  poll();
+  return { btn, info };
+}
+
 /** Monista luonnokseksi: kampanjan syötteet uudeksi luonnokseksi, joka avataan muokattavaksi. */
 async function duplicateCampaign(id, btn, errEl) {
   btn.disabled = true;
@@ -731,10 +790,12 @@ async function showCampaign(id, tab) {
   const dupErr = h('span', { class: 'error', role: 'alert', hidden: true });
   const dupBtn = h('button', { type: 'button', title: 'Kopioi syötteet uudeksi luonnokseksi, jota voi muokata ennen ajoa' }, 'Monista luonnokseksi');
   dupBtn.addEventListener('click', () => duplicateCampaign(c.id, dupBtn, dupErr));
+  const drv = config.drive && c.strategy && ['done', 'failed', 'stopped'].includes(c.status) ? driveSave(c) : null;
   app.append(
     crumbs(['Etusivu', '#/'], ['Kampanjat', '#/kampanjat'], [brandOf(c), '#/kampanjat?brandi=' + encodeURIComponent(brandOf(c))], [c.title || c.brand || c.url]),
     h('p', { class: 'brandpill' }, h('span', { class: 'bdot', style: 'background:var(--accent)' }), brandOf(c), c.kind === 'tuote' ? ' · Tuotemainos' : c.kind === 'arvostelu' ? ' · Arvostelumainos' : ''),
-    h('div', { class: 'title-row' }, h('h1', {}, c.title || c.brand || c.url), badge(c.status), h('div', { class: 'actions' }, dupBtn, dupErr)),
+    h('div', { class: 'title-row' }, h('h1', {}, c.title || c.brand || c.url), badge(c.status), h('div', { class: 'actions' }, drv && drv.btn, dupBtn, dupErr)),
+    drv && drv.info,
     c.copiedFrom && c.copiedFrom.id ? h('p', { class: 'meta' }, 'Monistettu kampanjasta ', h('a', { href: `#/k/${c.copiedFrom.id}` }, c.copiedFrom.title || 'alkuperäinen'), '.') : '',
     c.archived ? h('p', { class: 'note' }, 'Kampanja on arkistoitu. ', h('a', { href: '#/kampanjat?arkisto=1' }, 'Arkistoidut kampanjat')) : '',
     h('p', { class: 'meta campmeta' }, [c.url, c.brand && `brändin tiedot Drivesta (${(c.brandFolder && c.brandFolder.name) || c.brand})`, c.landingUrl && `kohdelinkki ${c.landingUrl}`, c.theme && `teema: ${c.theme}`, c.imageBank && 'kuvat kuvapankista', c.uploadFolder && `ladatut kuvat: ${c.uploadFolder.path}`, config && (config.goals.find((g) => g.key === c.goal) || {}).label, `luotu ${fmtDate(c.createdAt)}`].filter(Boolean).join(' · ')),
