@@ -82,6 +82,8 @@ const STATUS = { draft: 'Luonnos', done: 'Valmis', running: 'Käynnissä', waiti
 // Agenttirivillä näytetään työn kohde (myös vanhoissa kampanjoissa, joihin on tallennettu agentin nimi).
 const STEP_TARGET = { zuckerberg: 'Meta', larry: 'Google', stefu: 'Uutiskirje', dalton: 'Kohdesivun tarkastus' };
 const AGENT_NAME = { zuckerberg: 'Zuckerberg', larry: 'Larry', stefu: 'Stefu', dalton: 'John Dalton' };
+/** i-pallero: lisäteksti aukeaa painamalla (ja näppäimistöllä). */
+const infoTip = (text) => h('details', { class: 'why info' }, h('summary', { 'aria-label': 'Lisätietoa' }, 'i'), h('div', { class: 'why-pop' }, text));
 const AGENT_ICON = { done: '✓', ok: '✓', failed: '!', skipped: '–', stopped: '■', review: '●', waiting: '…', pending: '○' };
 const badge = (s) => h('span', { class: `badge s-${s}` }, s === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, STATUS[s] || s);
 
@@ -323,9 +325,28 @@ async function showHome(draftRec = null) {
     .filter((ch) => config.imageSizes.some((sz) => sz.channel === ch.key))
     .map((ch) => ({
       key: ch.key,
-      el: h('div', { class: 'size-group' }, h('span', { class: 'size-ch' }, ch.label), config.imageSizes.map((sz, i) => (sz.channel === ch.key ? checkLabel(sizeBoxes[i], sz.label) : null))),
+      el: h('div', { class: 'size-group' }, h('span', { class: 'size-ch' }, ch.label), h('div', { class: 'size-opts' }, config.imageSizes.map((sz, i) => (sz.channel === ch.key ? checkLabel(sizeBoxes[i], sz.label) : null)))),
     }));
-  const sizeSet = h('fieldset', {}, h('legend', {}, 'Kuvakoot ', h('span', { class: 'hint' }, '(valinnainen: kanavalle, jolle ei valita kokoja, tehdään vain tekstit)')), sizeGroups.map((g) => g.el));
+  // Valitse kaikki: koskee näkyvien kanavien kokoja.
+  const sizeAll = h('input', { type: 'checkbox', id: 'size-all' });
+  const visibleSizes = () => sizeBoxes.filter((b) => !b.closest('.size-group').hidden);
+  const syncSizeAll = () => {
+    const v = visibleSizes();
+    const n = v.filter((b) => b.checked).length;
+    sizeAll.checked = v.length > 0 && n === v.length;
+    sizeAll.indeterminate = n > 0 && n < v.length;
+  };
+  sizeAll.addEventListener('change', () => {
+    for (const b of visibleSizes()) b.checked = sizeAll.checked;
+    syncSizeAll();
+  });
+  const sizeSet = h(
+    'fieldset',
+    {},
+    h('legend', {}, 'Kuvakoot ', h('span', { class: 'hint' }, '(valinnainen: kanavalle, jolle ei valita kokoja, tehdään vain tekstit)')),
+    h('div', { class: 'size-all' }, checkLabel(sizeAll, 'Valitse kaikki')),
+    sizeGroups.map((g) => g.el)
+  );
 
   // Kampanjan tyyppi: tavallinen kampanja tai tuotemainos.
   const kindRadios = [['', 'Kampanja'], ['tuote', 'Tuotemainos'], ['arvostelu', 'Arvostelumainos']].map(([value, label]) => {
@@ -341,7 +362,12 @@ async function showHome(draftRec = null) {
   const typeSet = h('fieldset', { class: 'checks' }, h('legend', {}, 'Mitkä arvostelut?'), typeRadios.map((k) => k.label));
   const urlLabel = h('label', { for: 'url' });
   const kindHint = h('p', { class: 'hint' });
-  const productBrandWrap = h('div', {}, h('label', { for: 'productBrand' }, 'Brändi ', h('span', { class: 'hint' }, '(valinnainen)')), productBrand, h('p', { class: 'hint' }, 'Brändin määritykset (värit, lauseet, kielletyt sanat) ja tallennettu logo haetaan tällä nimellä. Tyhjänä käytetään osoitteen verkkotunnusta.'));
+  const productBrandWrap = h(
+    'div',
+    {},
+    h('div', { class: 'labelrow' }, h('label', { for: 'productBrand' }, 'Brändi ', h('span', { class: 'hint' }, '(valinnainen)')), infoTip('Brändin määritykset (värit, lauseet, kielletyt sanat) ja tallennettu logo haetaan tällä nimellä. Tyhjänä käytetään osoitteen verkkotunnusta.')),
+    productBrand
+  );
   // Tuotemainoksen oletuskoot: Meta neliö, pysty ja story sekä Display 300×250, 728×90 ja 300×600.
   const PRODUCT_SIZES = ['facebook_square', 'facebook_portrait', 'facebook_story', 'instagram_square', 'instagram', 'story', 'banner_300x250', 'banner_728x90', 'banner_300x600'];
   const hideInProduct = [];
@@ -454,6 +480,7 @@ async function showHome(draftRec = null) {
   const mores = [moreImages, moreLanding, moreSizes];
   // Lisäasetus piiloon, jos kaikki sen kentät on piilotettu (esim. tuotemainoksessa).
   const syncMore = () => {
+    syncSizeAll();
     for (const d of mores) d.hidden = [...d.lastElementChild.children].every((el) => el.hidden);
   };
   const recent = h('ul', { class: 'recent' }, h('li', { class: 'meta' }, 'Haetaan…'));
