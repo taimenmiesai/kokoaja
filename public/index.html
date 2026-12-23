@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Kokoaja</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&family=Poppins:wght@600;700&display=swap">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -12,16 +15,15 @@
 <aside class="side" aria-label="Sivupalkki">
   <div class="side-in">
   <div class="side-top">
-    <a href="#/" class="logo"><span class="logomark" aria-hidden="true">K</span>Kokoaja</a>
-    <button type="button" class="navtoggle" aria-expanded="false" aria-controls="sidenav"><span aria-hidden="true">☰</span><span class="sr">Valikko</span></button>
+    <a href="#/" class="logo">Kokoaja</a>
   </div>
   <div class="sidenav" id="sidenav">
-    <a href="#/" class="newbtn" data-nav="uusi"><span aria-hidden="true">+</span> Uusi kampanja</a>
     <nav class="mainnav" aria-label="Päävalikko">
       <ul id="navlist">
-        <li><a href="#/kampanjat" data-nav="kampanjat"><span class="ni" aria-hidden="true">▤</span>Kampanjat</a></li>
-        <li><a href="#/kalenteri" data-nav="kalenteri"><span class="ni" aria-hidden="true">▦</span>Kalenteri</a></li>
-        <li><a href="#/asetukset" data-nav="asetukset"><span class="ni" aria-hidden="true">⚙</span>Asetukset</a></li>
+        <li><a href="#/" data-nav="uusi"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Uusi kampanja</a></li>
+        <li><a href="#/kampanjat" data-nav="kampanjat"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h9"/></svg>Kampanjat<span class="navluku" id="navluku" hidden></span></a></li>
+        <li><a href="#/kalenteri" data-nav="kalenteri"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 6h14v14H5zM5 10h14M9 3v4M15 3v4"/></svg>Kalenteri</a></li>
+        <li class="vain-puhelin"><a href="#/asetukset" data-nav="asetukset"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4"/></svg>Asetukset</a></li>
       </ul>
       <p class="side-sec">Brändit</p>
       <ul id="sub-brands" class="brandnav">
@@ -29,6 +31,7 @@
       </ul>
     </nav>
     <div class="side-foot">
+      <a class="asetus" href="#/asetukset" data-nav="asetukset">Asetukset</a>
       <p class="logout-item" hidden><button type="button" id="logout" class="navbtn">Kirjaudu ulos</button></p>
     </div>
   </div>

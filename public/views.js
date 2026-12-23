@@ -87,38 +87,29 @@ function brandColors(campaigns) {
 
 // ---------- navigaatio ----------
 
+/** Puhelimen korttinäkymä: jokainen taulukon solu saa sarakkeensa nimen. */
+function labelTables(root) {
+  for (const t of root.querySelectorAll('.table-wrap table')) {
+    const names = [...t.querySelectorAll('thead th')].map((x) => x.textContent.trim());
+    for (const r of t.querySelectorAll('tbody tr')) [...r.children].forEach((td, i) => names[i] && td.setAttribute('data-label', names[i]));
+  }
+}
+
+async function logout() {
+  await fetch('/api/logout', { method: 'POST' });
+  location.href = '/kirjaudu';
+}
+
 const nav = {
   ready: false,
   init() {
     if (this.ready) return;
     this.ready = true;
-    const tg = document.querySelector('.navtoggle');
-    const side = document.querySelector('.side');
-    const close = () => {
-      side.classList.remove('open');
-      tg.setAttribute('aria-expanded', 'false');
-    };
-    tg.addEventListener('click', () => tg.setAttribute('aria-expanded', String(side.classList.toggle('open'))));
-    side.addEventListener('click', (e) => {
-      const a = e.target.closest('a');
-      if (!a) return;
-      close();
-      a.blur();
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && side.classList.contains('open')) {
-        close();
-        tg.focus();
-      }
-    });
     loadCampaigns().catch(() => {});
     const out = document.querySelector('.logout-item');
     if (config && config.login) {
       out.hidden = false;
-      document.getElementById('logout').addEventListener('click', async () => {
-        await fetch('/api/logout', { method: 'POST' });
-        location.href = '/kirjaudu';
-      });
+      document.getElementById('logout').addEventListener('click', logout);
     }
   },
   /** Korostaa nykyisen sivun valikossa. */
@@ -138,6 +129,10 @@ const nav = {
     if (!sub) return;
     sub.querySelectorAll('li.brand').forEach((li) => li.remove());
     const live = campaigns.filter((c) => !c.archived);
+    const odottaa = live.filter((c) => c.status === 'review').length;
+    const luku = document.getElementById('navluku');
+    luku.hidden = !odottaa;
+    luku.textContent = odottaa;
     const colors = brandColors(campaigns);
     const names = [...new Set(live.map(brandOf))].sort((a, b) => a.localeCompare(b, 'fi'));
     const last = sub.lastElementChild;
@@ -175,9 +170,10 @@ async function showCampaigns(params) {
   const onlyBrand = params.get('brandi') || '';
   app.append(
     crumbs(['Etusivu', '#/'], ['Kampanjat', onlyBrand || showArchived ? '#/kampanjat' : null], onlyBrand ? [onlyBrand] : null, showArchived ? ['Arkistoidut'] : null),
-    h('h1', {}, showArchived ? 'Arkistoidut kampanjat' : onlyBrand ? `Kampanjat: ${onlyBrand}` : 'Kampanjat')
+    h('div', { class: 'sivupaa' }, h('div', {}, h('h1', { id: 'kh' }, showArchived ? 'Arkistoidut kampanjat' : onlyBrand || 'Kampanjat'), h('p', { class: 'meta', id: 'km' })), h('a', { class: 'button primary', href: '#/' }, 'Uusi kampanja')),
+    h('div', { class: 'brandchips' })
   );
-  const holder = h('section', { class: 'card' }, h('p', { class: 'meta' }, 'Ladataan…'));
+  const holder = h('section', { class: 'plainbox' }, h('p', { class: 'meta' }, 'Ladataan…'));
   app.append(holder);
   let all;
   try {
@@ -189,6 +185,12 @@ async function showCampaigns(params) {
   const colors = brandColors(all);
   const list = all.filter((c) => Boolean(c.archived) === showArchived && (!onlyBrand || normBrand(brandOf(c)) === normBrand(onlyBrand)));
   const archivedCount = all.filter((c) => c.archived).length;
+  const odottaa = list.filter((c) => c.status === 'review').length;
+  if (!showArchived) {
+    if (odottaa) document.getElementById('kh').textContent = `${onlyBrand ? onlyBrand + ': ' : ''}${odottaa} kampanja${odottaa === 1 ? '' : 'a'} odottaa hyväksyntääsi`;
+    document.getElementById('km').textContent = `Yhteensä ${list.length} kampanjaa`;
+  }
+  app.querySelector('.brandchips').append(h('a', { href: '#/kampanjat', class: onlyBrand ? null : 'on' }, 'Kaikki'), ...[...new Set(all.filter((c) => !c.archived).map(brandOf))].sort((a, b) => a.localeCompare(b, 'fi')).map((n) => h('a', { href: '#/kampanjat?brandi=' + encodeURIComponent(n), class: n === onlyBrand ? 'on' : null }, h('span', { class: 'bdot', style: `background:${colors[n]}` }), n)));
 
   const msg = h('p', { class: 'note', role: 'status', hidden: true });
   const err = h('p', { class: 'error', role: 'alert', hidden: true });
@@ -315,33 +317,18 @@ async function showCampaigns(params) {
       err,
       h('div', { class: 'toolbar' }, h('label', { class: 'check', for: 'pick-all' }, allBox, 'Valitse kaikki'), h('div', { class: 'actions' }, dupBtn, archBtn, delBtn)),
       confirmBar,
-      h(
-        'ul',
-        { class: 'list picklist' },
-        list.map((c) => {
+      h('div', { class: 'table-wrap kamp-wrap' }, h('table', { class: 'kamp' },
+        h('thead', {}, h('tr', {}, h('th', { class: 'c1' }), h('th', {}, 'Kampanja'), h('th', {}, 'Brändi'), h('th', {}, 'Kampanja-aika'), h('th', {}, 'Tila'))),
+        h('tbody', {}, list.map((c) => {
           const b = h('input', { type: 'checkbox', value: c.id, id: `pick-${c.id}`, 'aria-label': `Valitse ${campaignTitle(c)}`, disabled: busy(c) });
           b.addEventListener('change', sync);
           boxes.push(b);
           const sc = spanOf(c);
-          return h(
-            'li',
-            {},
-            b,
-            h(
-              'div',
-              { class: 'grow' },
-              h('a', { href: `#/k/${c.id}` }, campaignTitle(c)),
-              h(
-                'div',
-                { class: 'meta' },
-                h('span', { class: 'bdot', style: `background:${colors[brandOf(c)]}` }),
-                [c.status === 'draft' && c.draftOf ? `kopio: ${c.draftOf.title}` : null, brandOf(c), c.theme && `teema: ${c.theme}`, c.schedule ? `${fiDay(sc.s)}${sc.e !== sc.s ? ' – ' + fiDay(sc.e) : ''}` : `luotu ${fmtDate(c.createdAt)}`, c.hasVideos && 'sisältää videoita'].filter(Boolean).join(' · ')
-              )
-            ),
-            h('span', { class: 'badges' }, badge(c.status), reasonDot(c.reason))
-          );
-        })
-      )
+          return h('tr', { class: c.status === 'review' ? 'uusi' : null }, h('td', { class: 'c1' }, b), h('td', {}, h('a', { href: `#/k/${c.id}` }, campaignTitle(c)), h('small', {}, [c.status === 'draft' && c.draftOf ? `kopio: ${c.draftOf.title}` : (c.channels || []).map(channelLabel).join(', '), c.theme && `teema: ${c.theme}`, c.hasVideos && 'sisältää videoita'].filter(Boolean).join(' · '))),
+            h('td', { 'data-label': 'Brändi' }, h('span', {}, h('span', { class: 'bdot', style: `background:${colors[brandOf(c)]}` }), brandOf(c))),
+            h('td', { 'data-label': 'Kampanja-aika' }, c.schedule ? `${fiDay(sc.s)}${sc.e !== sc.s ? ' – ' + fiDay(sc.e) : ''}` : `luotu ${fmtDate(c.createdAt)}`),
+            h('td', { class: 'tila', 'data-label': 'Tila' }, h('span', { class: 'badges' }, badge(c.status), reasonDot(c.reason))));
+        }))))
     );
   }
   holder.append(
@@ -568,7 +555,7 @@ async function showCalendar() {
       c.reason && ['Miksi kesken', c.reason],
       ['Luotu', fmtDate(c.createdAt)],
     ].filter(Boolean);
-    return h('dl', {}, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
+    return h('dl', {}, rows.map(([k, v]) => h('div', { class: 'rivi' }, h('dt', {}, k), h('dd', {}, v))));
   }
 
   function hideDetail() {
@@ -605,7 +592,7 @@ async function showCalendar() {
       dupErr
     );
     render(true);
-    if (scroll && window.matchMedia('(max-width: 1100px)').matches) detail.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (scroll) detail.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   function buildCal(a, b, title) {
@@ -761,6 +748,7 @@ async function showCalendar() {
         )
       );
     }
+    labelTables(cmpWrap);
     if (!keepDetail && calState.sel) {
       const c = items.find((x) => x.id === calState.sel);
       if (!c || !on(c.who) || !inRange(c, a, b)) hideDetail();
@@ -795,7 +783,7 @@ async function showSettings() {
   const brandsCard = h('section', { class: 'card stack' }, h('h2', { style: 'margin-top:0' }, 'Brändit'), h('p', { class: 'meta' }, 'Ladataan…'));
   // Agentit-osio piilotettu (käyttäjä 13.12.: tarpeeton).
   const account = config.login
-    ? h('section', { class: 'card stack' }, h('h2', { style: 'margin-top:0' }, 'Kirjautuminen'), h('p', { class: 'meta' }, 'Kirjautuminen on voimassa 30 päivää tässä selaimessa. Salasanan vaihto (SITE_PASSWORD Renderissä) kirjaa kaikki selaimet ulos.'))
+    ? h('section', { class: 'card stack' }, h('h2', { style: 'margin-top:0' }, 'Kirjautuminen'), h('p', { class: 'meta' }, 'Kirjautuminen on voimassa 30 päivää tässä selaimessa. Salasanan vaihto (SITE_PASSWORD Renderissä) kirjaa kaikki selaimet ulos.'), h('div', { class: 'actions' }, h('button', { type: 'button', onclick: logout }, 'Kirjaudu ulos')))
     : h('section', { class: 'card stack' }, h('h2', { style: 'margin-top:0' }, 'Kirjautuminen'), h('p', { class: 'note' }, 'Sivustolla ei ole salasanaa (SITE_PASSWORD puuttuu), joten se on avoin kaikille, jotka tietävät osoitteen.'));
   app.append(h('div', { class: 'stack' }, driveCard, brandsCard, account));
   try {
