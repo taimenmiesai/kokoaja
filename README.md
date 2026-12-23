@@ -94,7 +94,9 @@ Asetukset → Brändit → **Muokkaa** avaa brändin oman sivun. Kentät esitäy
 
 ## Navigaatio, kampanjat ja kalenteri
 
-Yläpalkissa: Uusi kampanja · Kampanjat (alavalikossa brändit ja arkistoidut) · Kalenteri · Asetukset · Kirjaudu ulos. Mobiilissa valikko aukeaa ☰-painikkeesta.
+Sivupalkissa: Uusi kampanja · Kampanjat (luku kertoo, montako odottaa hyväksyntää) · Kalenteri · Brändit ja arkistoidut · Asetukset · Kirjaudu ulos. Enintään 1000 px leveällä näytöllä valikko on ruudun alareunassa, brändit rajataan Kampanjat-sivulla ja uloskirjautuminen on Asetuksissa.
+
+Ulkoasu noudattaa Drive-kansion "Ulkoasu toiseen projektiin" ohjetta: valkoinen tausta, laatikoilla vain reuna, sininen toiminnoille ja oranssi vain asioille, jotka vaativat käyttäjältä jotain. Tummaa teemaa ei ole. Värit ja fontit ovat `public/style.css`-tiedoston `:root`-lohkossa.
 
 - **Kampanjat**: ruksi kampanjat ja valitse *Arkistoi* tai *Poista*. Arkistoitu piiloutuu listasta ja kalenterista ja on palautettavissa. Poisto vaatii vahvistuksen ja poistaa kampanjan ja sen tiedostot kokoajan tietokannasta. Videoita sisältäviä kampanjoita ei poisteta, eikä Drive-kansioihin kosketa.
 - **Kalenteri** (malli: kilpailijavertailun kampanja-arkisto): kalenteri- ja listanäkymä, rivi ja väri brändeittäin, valmiit aikavälit tai oma, vertailu edelliseen vuoteen. Palkki kulkee kampanja-ajan mukaan, ✉ on uutiskirjeen lähetyspäivä. Kesken jääneissä on i-pallero, josta näkee syyn.

@@ -113,6 +113,7 @@ function clear() {
 
 async function showHome(draftRec = null) {
   clear();
+  const hash = location.hash;
   config = config || (await api('/api/config'));
   // Luonnos (Monista luonnokseksi): lomake täytetään kopioiduilla syötteillä.
   const dv = draftRec && draftRec.draft ? draftRec.draft : null;
@@ -678,10 +679,14 @@ async function showHome(draftRec = null) {
   syncMore();
   // Virheen tai Driven kentän tullessa näkyviin avataan sen lisäasetus.
   for (const d of mores) if (d.querySelector('.error:not([hidden]):not(:empty)')) d.open = true;
+  // Käyttäjä ehti vaihtaa sivua latauksen aikana.
+  if (location.hash !== hash) return;
   app.append(h('div', { class: 'home' }, form, h('aside', { class: 'home-side' }, h('div', { class: 'card' }, h('h2', { class: 'sec' }, 'Viimeisimmät'), recent, h('a', { href: '#/kampanjat', class: 'more-link' }, 'Kaikki kampanjat →')))));
   loadCampaigns()
     .then((list) => {
       const latest = list.filter((c) => !c.archived).slice(0, 6);
+      const n = list.filter((c) => !c.archived && c.status === 'review').length;
+      if (n && !dv) form.querySelector('.pagehead').after(h('div', { class: 'huomio huomiorivi' }, h('p', {}, h('b', {}, `${n} kampanja${n === 1 ? '' : 'a'} odottaa hyväksyntääsi`)), h('a', { class: 'button', href: '#/kampanjat' }, 'Avaa kampanjat')));
       recent.replaceChildren(
         ...(latest.length
           ? latest.map((c) => h('li', {}, h('a', { href: `#/k/${c.id}` }, campaignTitle(c)), h('span', { class: 'meta' }, brandOf(c), ' · ', new Date(c.createdAt).toLocaleDateString('fi-FI')), badge(c.status)))
@@ -795,7 +800,7 @@ async function showCampaign(id, tab) {
     crumbs(['Etusivu', '#/'], ['Kampanjat', '#/kampanjat'], [brandOf(c), '#/kampanjat?brandi=' + encodeURIComponent(brandOf(c))], [c.title || c.brand || c.url]),
     h('p', { class: 'brandpill' }, h('span', { class: 'bdot', style: 'background:var(--accent)' }), brandOf(c), c.kind === 'tuote' ? ' · Tuotemainos' : c.kind === 'arvostelu' ? ' · Arvostelumainos' : ''),
     h('div', { class: 'title-row' }, h('h1', {}, c.title || c.brand || c.url), badge(c.status), h('div', { class: 'actions' }, drv && drv.btn, dupBtn, dupErr)),
-    drv && drv.info,
+    drv ? drv.info : '',
     c.copiedFrom && c.copiedFrom.id ? h('p', { class: 'meta' }, 'Monistettu kampanjasta ', h('a', { href: `#/k/${c.copiedFrom.id}` }, c.copiedFrom.title || 'alkuperäinen'), '.') : '',
     c.archived ? h('p', { class: 'note' }, 'Kampanja on arkistoitu. ', h('a', { href: '#/kampanjat?arkisto=1' }, 'Arkistoidut kampanjat')) : '',
     h('p', { class: 'meta campmeta' }, [c.url, c.brand && `brändin tiedot Drivesta (${(c.brandFolder && c.brandFolder.name) || c.brand})`, c.landingUrl && `kohdelinkki ${c.landingUrl}`, c.theme && `teema: ${c.theme}`, c.imageBank && 'kuvat kuvapankista', c.uploadFolder && `ladatut kuvat: ${c.uploadFolder.path}`, config && (config.goals.find((g) => g.key === c.goal) || {}).label, `luotu ${fmtDate(c.createdAt)}`].filter(Boolean).join(' · ')),
@@ -865,6 +870,7 @@ async function showCampaign(id, tab) {
     )
   );
   panel.append(...[tabs.find((t) => t[0] === active)[2]()].flat(Infinity).filter(Boolean));
+  labelTables(panel);
   app.append(bar, panel);
 }
 
